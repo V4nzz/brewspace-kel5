@@ -70,7 +70,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
 
   const row = result.rows[0];
   const now = new Date();
-  const expiresAt = new Date(row.expires_at);
+  const expiresAt = new Date(`${row.expires_at}Z`);
 
   // Check if session has expired or user is deactivated
   if (expiresAt <= now || !row.is_active) {
