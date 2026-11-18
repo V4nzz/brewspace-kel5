@@ -1,11 +1,31 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
 
 export default function DashboardPage() {
     const router = useRouter();
     const [isLoggingOut, setIsLoggingOut] = useState(false);
+    const [roleState, setRoleState] = useState<'loading' | 'guest' | 'user' | 'admin'>('loading');
+
+    useEffect(() => {
+        const checkSessionRole = async () => {
+            try {
+                const res = await fetch('/api/admin', { method: 'GET', cache: 'no-store' });
+                if (res.status === 200) {
+                    setRoleState('admin');
+                } else if (res.status === 403) {
+                    setRoleState('user');
+                } else {
+                    setRoleState('guest');
+                }
+            } catch {
+                setRoleState('guest');
+            }
+        };
+        checkSessionRole();
+    }, []);
 
     const handleLogout = async () => {
         setIsLoggingOut(true);
@@ -15,14 +35,24 @@ export default function DashboardPage() {
             });
 
             if (response.ok) {
+                setRoleState('guest');
                 router.push('/login');
             } else {
                 alert('Gagal melakukan logout. Silakan coba lagi.');
-                setIsLoggingOut(false);
             }
-        } catch (error) {
+        } catch {
             alert('Terjadi kesalahan saat terhubung ke server.');
+        } finally {
             setIsLoggingOut(false);
+        }
+    };
+
+    const handleCafeAction = (cafeName: string) => {
+        if (roleState === 'guest') {
+            alert('Akses Dibatasi: Silakan Login terlebih dahulu untuk menulis ulasan.');
+            router.push('/login');
+        } else {
+            alert(`Sesi terverifikasi! Anda dapat memberikan ulasan pada ${cafeName}.`);
         }
     };
 
@@ -61,24 +91,50 @@ export default function DashboardPage() {
             fontFamily: "'Plus Jakarta Sans', 'Inter', system-ui, sans-serif"
         }}>
             <style>{`
-                .logout-btn {
-                    padding: 10px 22px;
+                .nav-btn-primary {
+                    padding: 10px 20px;
                     background-color: #1E3B2F;
                     color: #F5F0E6;
                     border: none;
                     border-radius: 12px;
-                    font-size: 14px;
+                    font-size: 13.5px;
+                    font-weight: 600;
+                    cursor: pointer;
+                    text-decoration: none;
+                    transition: all 0.2s ease;
+                }
+                .nav-btn-primary:hover:not(:disabled) {
+                    background-color: #284f3f;
+                }
+                .nav-btn-danger {
+                    padding: 10px 20px;
+                    background-color: #1E3B2F;
+                    color: #F5F0E6;
+                    border: none;
+                    border-radius: 12px;
+                    font-size: 13.5px;
                     font-weight: 600;
                     cursor: pointer;
                     transition: all 0.2s ease;
                 }
-                .logout-btn:hover:not(:disabled) {
+                .nav-btn-danger:hover:not(:disabled) {
                     background-color: #991B1B;
-                    transform: translateY(-1px);
                 }
-                .logout-btn:disabled {
-                    opacity: 0.6;
-                    cursor: not-allowed;
+                .nav-btn-outline {
+                    padding: 9px 18px;
+                    background-color: transparent;
+                    color: #1E3B2F;
+                    border: 1.5px solid #C8B48A;
+                    border-radius: 12px;
+                    font-size: 13.5px;
+                    font-weight: 600;
+                    cursor: pointer;
+                    text-decoration: none;
+                    transition: all 0.2s ease;
+                }
+                .nav-btn-outline:hover {
+                    background-color: #F5F0E6;
+                    border-color: #7F8C6A;
                 }
                 .cafe-card {
                     background-color: #FFFFFF;
@@ -108,37 +164,49 @@ export default function DashboardPage() {
                 zIndex: 10
             }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                    <div style={{
-                        width: '38px',
-                        height: '38px',
-                        borderRadius: '10px',
-                        backgroundColor: '#1E3B2F',
-                        color: '#C8B48A',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontWeight: 700,
-                        fontSize: '18px'
-                    }}>
-                        B
-                    </div>
                     <div>
                         <div style={{ fontWeight: 700, fontSize: '18px', color: '#1E3B2F' }}>BrewSpace</div>
                         <div style={{ fontSize: '12px', color: '#7F8C6A' }}>Workspace & Cafe Directory</div>
                     </div>
                 </div>
 
-                <button
-                    onClick={handleLogout}
-                    disabled={isLoggingOut}
-                    className="logout-btn"
-                >
-                    {isLoggingOut ? 'Memproses...' : 'Logout'}
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    {roleState === 'guest' && (
+                        <>
+                            <Link href="/login" className="nav-btn-outline">
+                                Masuk
+                            </Link>
+                            <Link href="/register" className="nav-btn-primary">
+                                Daftar
+                            </Link>
+                        </>
+                    )}
+
+                    {roleState === 'user' && (
+                        <button
+                            onClick={handleLogout}
+                            disabled={isLoggingOut}
+                            className="nav-btn-danger"
+                        >
+                            {isLoggingOut ? 'Memproses...' : 'Logout'}
+                        </button>
+                    )}
+
+                    {roleState === 'admin' && (
+                        <>
+                            <button
+                                onClick={handleLogout}
+                                disabled={isLoggingOut}
+                                className="nav-btn-danger"
+                            >
+                                {isLoggingOut ? 'Memproses...' : 'Keluar (Logout)'}
+                            </button>
+                        </>
+                    )}
+                </div>
             </header>
 
             <main style={{ maxWidth: '1040px', margin: '0 auto', padding: '36px 24px' }}>
-                
                 <div style={{
                     backgroundColor: '#1E3B2F',
                     borderRadius: '24px',
@@ -147,24 +215,30 @@ export default function DashboardPage() {
                     marginBottom: '36px',
                     boxShadow: '0 20px 45px rgba(30, 59, 47, 0.12)'
                 }}>
-                    <span style={{
-                        display: 'inline-block',
-                        padding: '5px 12px',
-                        backgroundColor: 'rgba(200, 180, 138, 0.2)',
-                        color: '#C8B48A',
-                        borderRadius: '20px',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        marginBottom: '12px'
-                    }}>
-                        DASHBOARD PENGGUNA
-                    </span>
-                    <h1 style={{ fontSize: '28px', fontWeight: 700, margin: '0 0 8px 0' }}>
-                        Selamat Datang di Katalog BrewSpace
-                    </h1>
-                    <p style={{ fontSize: '14.5px', color: '#C8B48A', lineHeight: 1.6, margin: 0, maxWidth: '620px' }}>
-                        Jelajahi rekomendasi ruang kopi pilihan untuk bekerja dan bersantai.
-                    </p>
+                    {roleState === 'admin' ? (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <div>
+                                <h1 style={{ fontSize: '28px', fontWeight: 700, margin: '0 0 8px 0' }}>
+                                    Sistem Operasional BrewSpace
+                                </h1>
+                                <p style={{ fontSize: '14.5px', color: '#C8B48A', lineHeight: 1.6, margin: 0, maxWidth: '640px' }}>
+                                    Anda memiliki akses penuh. Pantau aktivitas pengguna, manajemen ulasan, dan metrik kafe.
+                                </p>
+                            </div>
+                            <Link href="/admin" className="nav-btn-outline" style={{ backgroundColor: '#C8B48A', color: '#1E3B2F', borderColor: '#C8B48A' }}>
+                                Masuk ke Panel Kontrol →
+                            </Link>
+                        </div>
+                    ) : (
+                        <div>
+                            <h1 style={{ fontSize: '28px', fontWeight: 700, margin: '0 0 8px 0' }}>
+                                Selamat Datang di BrewSpace
+                            </h1>
+                            <p style={{ fontSize: '14.5px', color: '#C8B48A', lineHeight: 1.6, margin: 0, maxWidth: '640px' }}>
+                                Jelajahi rekomendasi ruang kopi pilihan untuk bekerja dan bersantai.
+                            </p>
+                        </div>
+                    )}
                 </div>
 
                 <div style={{ marginBottom: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -236,7 +310,20 @@ export default function DashboardPage() {
                                     color: '#7F8C6A'
                                 }}>
                                     <span>{cafe.reviews} ulasan</span>
-                                    <span style={{ color: '#1E3B2F', fontWeight: 600 }}>Lihat Detail →</span>
+                                    <button
+                                        onClick={() => handleCafeAction(cafe.name)}
+                                        style={{
+                                            background: 'none',
+                                            border: 'none',
+                                            color: '#1E3B2F',
+                                            fontWeight: 700,
+                                            cursor: 'pointer',
+                                            fontSize: '12.5px',
+                                            padding: 0
+                                        }}
+                                    >
+                                        Tulis Ulasan →
+                                    </button>
                                 </div>
                             </div>
                         </div>
