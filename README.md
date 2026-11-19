@@ -48,9 +48,16 @@ Aplikasi web portal ulasan kafe lokal yang dibangun menggunakan Next.js (App Rou
 ---
 
 ## Struktur Direktori Utama
+- `app/` — Halaman antarmuka pengguna (Landing, Login, Register, dan Admin Dashboard) berbasis Next.js App Router
 - `app/api/auth/` — Endpoint API autentikasi (`POST /api/auth/login`, dll.)
+- `app/api/admin/` — Endpoint API pengelolaan data admin
 - `lib/db.ts` — Konfigurasi koneksi PostgreSQL (`pg` connection pool)
 - `lib/auth.ts` — Utilitas manajemen sesi, hashing token SHA-256, dan validasi cookie
 - `lib/audit.ts` — Modul pencatatan audit log (`LOGIN_SUCCESS` dan `LOGIN_FAILED`) tanpa menyimpan data sensitif
+- `lib/rate-limit.ts` — Utilitas pembatasan request (rate limiting) untuk perlindungan endpoint dari serangan brute-force
 - `migrations/` — Skrip SQL pembuatan dan verifikasi skema database `auth_app`
-- `docs/` — Dokumentasi teknis dan diagram arsitektur sistem
+- `docs/` — Dokumentasi teknis, bukti pengujian, dan diagram arsitektur sistem
+
+---
+
+*Last deployed via Vercel Production Build trigger by Ivan Nandira.*
