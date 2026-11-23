@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -73,6 +73,9 @@ export default function UlasanSayaPage() {
   const router = useRouter();
   const [user, setUser] = useState<UserSession | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [reviews, setReviews] = useState<MyReviewItem[]>([]);
+  const [isLoadingReviews, setIsLoadingReviews] = useState(true);
+  const [reviewsError, setReviewsError] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<"all" | ReviewStatus>("all");
 
   useEffect(() => {
@@ -95,6 +98,70 @@ export default function UlasanSayaPage() {
     return () => clearTimeout(timer);
   }, [router]);
 
+  const loadMyReviews = useCallback(
+    async (isRetry = false) => {
+      if (isRetry) {
+        setIsLoadingReviews(true);
+        setReviewsError(null);
+      }
+
+      try {
+        const res = await fetch("/api/reviews/me", { credentials: "include" });
+
+        if (res.status === 401) {
+          if (typeof window !== "undefined") {
+            localStorage.removeItem("brewspace_user");
+          }
+          router.replace("/login?next=/ulasan-saya");
+          return;
+        }
+
+        if (res.status === 404) {
+          setReviews(SAMPLE_MY_REVIEWS);
+          setReviewsError(null);
+          return;
+        }
+
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          const message =
+            errJson?.error?.message ||
+            errJson?.message ||
+            `Gagal memuat ulasan saya (Kode ${res.status}).`;
+          setReviewsError(message);
+          setReviews([]);
+          return;
+        }
+
+        const json = await res.json().catch(() => ({}));
+        const list = Array.isArray(json)
+          ? json
+          : Array.isArray(json?.data)
+            ? json.data
+            : [];
+
+        setReviews(list);
+        setReviewsError(null);
+      } catch {
+        setReviewsError(
+          "Tidak dapat terhubung ke server. Periksa koneksi internetmu lalu coba lagi."
+        );
+        setReviews([]);
+      } finally {
+        setIsLoadingReviews(false);
+      }
+    },
+    [router]
+  );
+
+  useEffect(() => {
+    if (checkingAuth) return;
+    const timer = setTimeout(() => {
+      loadMyReviews(false);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [checkingAuth, loadMyReviews]);
+
   const handleLogout = async () => {
     try {
       await fetch("/api/auth/logout", {
@@ -113,27 +180,21 @@ export default function UlasanSayaPage() {
   };
 
   const counts = useMemo(() => {
-    const published = SAMPLE_MY_REVIEWS.filter(
-      (r) => r.status === "published"
-    ).length;
-    const pending = SAMPLE_MY_REVIEWS.filter(
-      (r) => r.status === "pending"
-    ).length;
-    const rejected = SAMPLE_MY_REVIEWS.filter(
-      (r) => r.status === "rejected"
-    ).length;
+    const published = reviews.filter((r) => r.status === "published").length;
+    const pending = reviews.filter((r) => r.status === "pending").length;
+    const rejected = reviews.filter((r) => r.status === "rejected").length;
     return {
-      total: SAMPLE_MY_REVIEWS.length,
+      total: reviews.length,
       published,
       pending,
       rejected,
     };
-  }, []);
+  }, [reviews]);
 
   const filteredReviews = useMemo(() => {
-    if (activeFilter === "all") return SAMPLE_MY_REVIEWS;
-    return SAMPLE_MY_REVIEWS.filter((r) => r.status === activeFilter);
-  }, [activeFilter]);
+    if (activeFilter === "all") return reviews;
+    return reviews.filter((r) => r.status === activeFilter);
+  }, [reviews, activeFilter]);
 
   const formatTwoDigits = (n: number) => String(n).padStart(2, "0");
 
@@ -296,17 +357,58 @@ export default function UlasanSayaPage() {
           </button>
         </div>
 
-        {filteredReviews.length === 0 ? (
+        {isLoadingReviews ? (
+          <section className={styles.ctaCard} aria-label="Memuat ulasan">
+            <div className={styles.ctaIcon}>⏳</div>
+            <h2 className={styles.ctaTitle}>Memuat Ulasan Kamu...</h2>
+            <p className={styles.ctaDesc}>
+              Sedang mengambil arsip ulasan terbaru dari server BrewSpace.
+            </p>
+          </section>
+        ) : reviewsError ? (
+          <section className={styles.ctaCard} role="alert">
+            <div className={styles.ctaIcon}>⚠</div>
+            <h2 className={styles.ctaTitle}>Gagal Memuat Ulasan</h2>
+            <p className={styles.ctaDesc}>{reviewsError}</p>
+            <button
+              type="button"
+              onClick={() => loadMyReviews(true)}
+              className={styles.ctaBtn}
+              style={{ cursor: "pointer" }}
+            >
+              Coba Lagi
+            </button>
+          </section>
+        ) : reviews.length === 0 ? (
           <section className={styles.ctaCard}>
             <div className={styles.ctaIcon}>☕</div>
-            <h2 className={styles.ctaTitle}>Belum Ada Ulasan di Kategori Ini</h2>
+            <h2 className={styles.ctaTitle}>Belum Ada Ulasan yang Dikirim</h2>
             <p className={styles.ctaDesc}>
-              Yuk jelajahi kafe lokal di Bandar Lampung dan bagikan pengalaman
-              ngopimu ke komunitas!
+              Kamu belum menulis ulasan kafe apa pun. Yuk jelajahi kafe lokal di
+              Bandar Lampung dan bagikan pengalaman ngopimu!
             </p>
             <Link href="/" className={styles.ctaBtn}>
               Jelajahi Kafe →
             </Link>
+          </section>
+        ) : filteredReviews.length === 0 ? (
+          <section className={styles.ctaCard}>
+            <div className={styles.ctaIcon}>☕</div>
+            <h2 className={styles.ctaTitle}>
+              Belum Ada Ulasan di Kategori Ini
+            </h2>
+            <p className={styles.ctaDesc}>
+              Coba pilih tab status lain atau mulai tulis ulasan baru untuk kafe
+              favoritmu!
+            </p>
+            <button
+              type="button"
+              onClick={() => setActiveFilter("all")}
+              className={styles.ctaBtn}
+              style={{ cursor: "pointer" }}
+            >
+              Lihat Semua Ulasan
+            </button>
           </section>
         ) : (
           <section className={styles.reviewList}>

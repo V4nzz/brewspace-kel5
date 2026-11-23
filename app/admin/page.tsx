@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -96,12 +96,16 @@ export default function ModerasiAdminPage() {
     "loading" | "authorized" | "forbidden"
   >("loading");
   const [user, setUser] = useState<UserSession | null>(null);
-  const [reviews, setReviews] = useState<ModerationReview[]>(INITIAL_REVIEWS);
+  const [reviews, setReviews] = useState<ModerationReview[]>([]);
+  const [isLoadingReviews, setIsLoadingReviews] = useState(true);
+  const [reviewsError, setReviewsError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ModerationStatus>("pending");
-  const [selectedId, setSelectedId] = useState<string>(INITIAL_REVIEWS[0].id);
+  const [selectedId, setSelectedId] = useState<string>("");
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [rejectError, setRejectError] = useState("");
+  const [isSubmittingAction, setIsSubmittingAction] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     const checkAdminAccess = async () => {
@@ -144,6 +148,79 @@ export default function ModerasiAdminPage() {
     checkAdminAccess();
   }, [router]);
 
+  const loadAdminReviews = useCallback(
+    async (isRetry = false) => {
+      if (isRetry) {
+        setIsLoadingReviews(true);
+        setReviewsError(null);
+      }
+
+      try {
+        const res = await fetch("/api/admin/reviews", {
+          credentials: "include",
+        });
+
+        if (res.status === 401) {
+          if (typeof window !== "undefined") {
+            localStorage.removeItem("brewspace_user");
+          }
+          router.replace("/login?next=/admin");
+          return;
+        }
+
+        if (res.status === 403) {
+          setAuthStatus("forbidden");
+          return;
+        }
+
+        if (res.status === 404) {
+          setReviews(INITIAL_REVIEWS);
+          setSelectedId(INITIAL_REVIEWS[0]?.id ?? "");
+          setReviewsError(null);
+          return;
+        }
+
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          const message =
+            errJson?.error?.message ||
+            errJson?.message ||
+            `Gagal memuat antrean moderasi (Kode ${res.status}).`;
+          setReviewsError(message);
+          setReviews([]);
+          return;
+        }
+
+        const json = await res.json().catch(() => ({}));
+        const list: ModerationReview[] = Array.isArray(json)
+          ? json
+          : Array.isArray(json?.data)
+            ? json.data
+            : [];
+
+        setReviews(list);
+        setSelectedId(list[0]?.id ?? "");
+        setReviewsError(null);
+      } catch {
+        setReviewsError(
+          "Tidak dapat terhubung ke server. Periksa koneksi internetmu lalu coba lagi."
+        );
+        setReviews([]);
+      } finally {
+        setIsLoadingReviews(false);
+      }
+    },
+    [router]
+  );
+
+  useEffect(() => {
+    if (authStatus !== "authorized") return;
+    const timer = setTimeout(() => {
+      loadAdminReviews(false);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [authStatus, loadAdminReviews]);
+
   const handleLogout = async () => {
     try {
       await fetch("/api/auth/logout", {
@@ -164,7 +241,7 @@ export default function ModerasiAdminPage() {
   const counts = useMemo(() => {
     return {
       pending: reviews.filter((r) => r.status === "pending").length,
-      published: 42 + reviews.filter((r) => r.status === "published").length,
+      published: reviews.filter((r) => r.status === "published").length,
       rejected: reviews.filter((r) => r.status === "rejected").length,
     };
   }, [reviews]);
@@ -190,38 +267,23 @@ export default function ModerasiAdminPage() {
     setActiveTab(tab);
     setRejectingId(null);
     setRejectError("");
+    setActionError(null);
     const firstInTab = reviews.find((r) => r.status === tab);
     if (firstInTab) setSelectedId(firstInTab.id);
   };
 
-  const handlePublish = (id: string) => {
-    setReviews((prev) => {
-      const updated = prev.map((item) =>
-        item.id === id
-          ? { ...item, status: "published" as const, rejectionReason: undefined }
-          : item
-      );
-      const nextPending = updated.find((item) => item.status === "pending");
-      if (nextPending) setSelectedId(nextPending.id);
-      return updated;
-    });
-    setRejectingId(null);
-    setRejectError("");
-  };
-
-  const handleConfirmReject = (id: string) => {
-    if (!rejectReason.trim()) {
-      setRejectError("Alasan penolakan wajib diisi sebelum menyimpan.");
-      return;
-    }
-
+  const applyLocalStatusUpdate = (
+    id: string,
+    status: "published" | "rejected",
+    reason?: string
+  ) => {
     setReviews((prev) => {
       const updated = prev.map((item) =>
         item.id === id
           ? {
               ...item,
-              status: "rejected" as const,
-              rejectionReason: rejectReason.trim(),
+              status,
+              rejectionReason: status === "rejected" ? reason : undefined,
             }
           : item
       );
@@ -229,10 +291,104 @@ export default function ModerasiAdminPage() {
       if (nextPending) setSelectedId(nextPending.id);
       return updated;
     });
+  };
 
-    setRejectingId(null);
-    setRejectReason("");
-    setRejectError("");
+  const handlePublish = async (id: string) => {
+    setIsSubmittingAction(true);
+    setActionError(null);
+
+    try {
+      const res = await fetch(`/api/admin/reviews/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ status: "published" }),
+      });
+
+      if (res.status === 401) {
+        router.replace("/login?next=/admin");
+        return;
+      }
+
+      if (res.status === 403) {
+        setAuthStatus("forbidden");
+        return;
+      }
+
+      if (res.status !== 404 && !res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        setActionError(
+          errJson?.error?.message ||
+            errJson?.message ||
+            `Gagal mempublikasikan ulasan (Kode ${res.status}).`
+        );
+        return;
+      }
+
+      applyLocalStatusUpdate(id, "published");
+      setRejectingId(null);
+      setRejectError("");
+    } catch {
+      setActionError(
+        "Gagal terhubung ke server saat mempublikasikan ulasan. Coba lagi."
+      );
+    } finally {
+      setIsSubmittingAction(false);
+    }
+  };
+
+  const handleConfirmReject = async (id: string) => {
+    const trimmedReason = rejectReason.trim();
+    if (!trimmedReason) {
+      setRejectError("Alasan penolakan wajib diisi sebelum menyimpan.");
+      return;
+    }
+
+    setIsSubmittingAction(true);
+    setActionError(null);
+
+    try {
+      const res = await fetch(`/api/admin/reviews/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          status: "rejected",
+          rejectionReason: trimmedReason,
+        }),
+      });
+
+      if (res.status === 401) {
+        router.replace("/login?next=/admin");
+        return;
+      }
+
+      if (res.status === 403) {
+        setAuthStatus("forbidden");
+        return;
+      }
+
+      if (res.status !== 404 && !res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        setActionError(
+          errJson?.error?.message ||
+            errJson?.message ||
+            `Gagal menyimpan penolakan ulasan (Kode ${res.status}).`
+        );
+        return;
+      }
+
+      applyLocalStatusUpdate(id, "rejected", trimmedReason);
+      setRejectingId(null);
+      setRejectReason("");
+      setRejectError("");
+    } catch {
+      setActionError(
+        "Gagal terhubung ke server saat menolak ulasan. Coba lagi."
+      );
+    } finally {
+      setIsSubmittingAction(false);
+    }
   };
 
   const currentPendingIndex =
@@ -394,256 +550,309 @@ export default function ModerasiAdminPage() {
           </button>
         </div>
 
-        <div className={styles.workspaceGrid}>
-          <section aria-label="Detail ulasan terpilih">
-            {!selectedReview ? (
-              <div className={`zine-card ${styles.emptyQueueCard}`}>
-                Tidak ada ulasan pada tab ini.
-              </div>
-            ) : (
-              <article className={`zine-card ${styles.detailCard}`}>
-                <div className={styles.heroImgWrap}>
-                  <Image
-                    src={selectedReview.image}
-                    alt={`Foto ${selectedReview.areaLabel}`}
-                    fill
-                    sizes="(max-width: 860px) 100vw, 600px"
-                    className={styles.heroImg}
-                    priority
-                  />
-                  {selectedReview.status === "pending" && (
-                    <span className={styles.queueSticker}>
-                      Antrean #0{currentPendingIndex} dari 0
-                      {Math.max(counts.pending, 1)}
-                    </span>
-                  )}
-                  <span className={styles.cafePickBadge}>
-                    {selectedReview.pickBadge}
-                  </span>
-                  <div className={styles.cafeTitleOverlay}>
-                    {selectedReview.areaLabel}
-                  </div>
+        {isLoadingReviews ? (
+          <div className={`zine-card ${styles.emptyQueueCard}`}>
+            <strong>Memuat antrean moderasi...</strong>
+          </div>
+        ) : reviewsError ? (
+          <div
+            className={`zine-card ${styles.emptyQueueCard}`}
+            role="alert"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "12px",
+              alignItems: "center",
+            }}
+          >
+            <strong>Gagal Memuat Antrean Moderasi</strong>
+            <p style={{ fontSize: "0.9rem", color: "#4B5563" }}>
+              {reviewsError}
+            </p>
+            <button
+              type="button"
+              onClick={() => loadAdminReviews(true)}
+              className={styles.btnPublish}
+              style={{ width: "auto", padding: "10px 18px" }}
+            >
+              Coba Lagi
+            </button>
+          </div>
+        ) : (
+          <div className={styles.workspaceGrid}>
+            <section aria-label="Detail ulasan terpilih">
+              {!selectedReview ? (
+                <div className={`zine-card ${styles.emptyQueueCard}`}>
+                  Tidak ada ulasan pada tab ini.
                 </div>
-
-                <div className={styles.authorRow}>
-                  <div className={styles.authorLeft}>
-                    <div className={styles.authorAvatar}>
-                      {selectedReview.initials}
-                    </div>
-                    <div>
-                      <div className={styles.authorName}>
-                        {selectedReview.author}
-                      </div>
-                      <div className={styles.authorMeta}>
-                        {selectedReview.handle} • {selectedReview.submittedAt}
-                      </div>
-                    </div>
-                  </div>
-                  <div className={styles.scoreBox}>
-                    ★ {selectedReview.rating.toFixed(1)}
-                  </div>
-                </div>
-
-                <div className={styles.verifiedStrip}>
-                  ✓ {selectedReview.verifiedNote}
-                </div>
-
-                <div>
-                  <div className={styles.facilitySectionLabel}>
-                    Fasilitas yang Dilaporkan Kontributor:
-                  </div>
-                  <div className={styles.facilityList}>
-                    {selectedReview.facilities.map((fac) => (
-                      <span key={fac} className="zine-sticker">
-                        {fac}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                <div className={`zine-quote ${styles.quoteBox}`}>
-                  <div className={styles.quoteHeading}>
-                    ❝ Kutipan Ulasan Kontributor
-                  </div>
-                  <p className={styles.quoteBody}>
-                    “{selectedReview.quoteText}”
-                  </p>
-                </div>
-
-                {selectedReview.rejectionReason && (
-                  <div
-                    className={`${styles.decisionBanner} ${styles.decisionRejected}`}
-                  >
-                    Alasan Penolakan: {selectedReview.rejectionReason}
-                  </div>
-                )}
-
-                {selectedReview.status === "published" && (
-                  <div
-                    className={`${styles.decisionBanner} ${styles.decisionPublished}`}
-                  >
-                    ✓ Ulasan ini sudah dipublikasikan ke halaman publik dan
-                    masuk perhitungan rating kafe.
-                  </div>
-                )}
-
-                {rejectingId === selectedReview.id && (
-                  <div className={styles.rejectFormBox}>
-                    <label
-                      htmlFor="rejectReasonInput"
-                      className={styles.rejectLabel}
-                    >
-                      Alasan Penolakan (Wajib Diisi):
-                    </label>
-                    <textarea
-                      id="rejectReasonInput"
-                      className={styles.rejectTextarea}
-                      placeholder="Tuliskan alasan penolakan ulasan secara jelas..."
-                      value={rejectReason}
-                      onChange={(e) => {
-                        setRejectReason(e.target.value);
-                        if (e.target.value.trim()) setRejectError("");
-                      }}
+              ) : (
+                <article className={`zine-card ${styles.detailCard}`}>
+                  <div className={styles.heroImgWrap}>
+                    <Image
+                      src={selectedReview.image}
+                      alt={`Foto ${selectedReview.areaLabel}`}
+                      fill
+                      sizes="(max-width: 860px) 100vw, 600px"
+                      className={styles.heroImg}
+                      priority
                     />
-                    {rejectError && (
-                      <span className={styles.errorMsg} role="alert">
-                        {rejectError}
+                    {selectedReview.status === "pending" && (
+                      <span className={styles.queueSticker}>
+                        Antrean #0{currentPendingIndex} dari 0
+                        {Math.max(counts.pending, 1)}
                       </span>
                     )}
-                    <div className={styles.rejectActions}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRejectingId(null);
-                          setRejectReason("");
-                          setRejectError("");
-                        }}
-                        className={styles.btnSecondary}
-                      >
-                        Batal
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleConfirmReject(selectedReview.id)}
-                        className={styles.btnConfirmReject}
-                      >
-                        Simpan Penolakan
-                      </button>
+                    <span className={styles.cafePickBadge}>
+                      {selectedReview.pickBadge}
+                    </span>
+                    <div className={styles.cafeTitleOverlay}>
+                      {selectedReview.areaLabel}
                     </div>
                   </div>
-                )}
 
-                {selectedReview.status === "pending" && (
-                  <div>
-                    <div className={styles.actionSectionLabel}>
-                      Tindakan Admin:
-                    </div>
-                    <div className={styles.actionRow}>
-                      <button
-                        type="button"
-                        onClick={() => handlePublish(selectedReview.id)}
-                        className={styles.btnPublish}
-                      >
-                        ✓ Publikasikan
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRejectingId(selectedReview.id);
-                          setRejectError("");
-                        }}
-                        className={styles.btnReject}
-                      >
-                        ⊗ Tolak Ulasan
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </article>
-            )}
-          </section>
-
-          <section aria-label="Antrean moderasi">
-            <div className={styles.queueHeader}>
-              <div className={styles.queueTitleRow}>
-                <h2 className={styles.queueTitle}>Berikutnya dalam Antrean</h2>
-                <span className={styles.queueRemainingBadge}>
-                  [{otherQueueReviews.length} Kafe Lagi]
-                </span>
-              </div>
-              <span className={styles.priorityHint}>Prioritas Waktu</span>
-            </div>
-
-            {otherQueueReviews.length === 0 ? (
-              <div className={`zine-card ${styles.emptyQueueCard}`}>
-                Tidak ada ulasan lain pada daftar ini.
-              </div>
-            ) : (
-              <div className={styles.queueList}>
-                {otherQueueReviews.map((item, idx) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedId(item.id);
-                      setRejectingId(null);
-                      setRejectError("");
-                    }}
-                    className={`${styles.queueItem} ${
-                      selectedReview?.id === item.id
-                        ? styles.queueItemActive
-                        : ""
-                    }`}
-                  >
-                    <div className={styles.queueItemLeft}>
-                      <div className={styles.queueThumbWrap}>
-                        <Image
-                          src={item.image}
-                          alt={item.cafeName}
-                          fill
-                          sizes="46px"
-                          className={styles.queueThumb}
-                        />
+                  <div className={styles.authorRow}>
+                    <div className={styles.authorLeft}>
+                      <div className={styles.authorAvatar}>
+                        {selectedReview.initials}
                       </div>
                       <div>
-                        <div>
-                          <span className={styles.queueCafeName}>
-                            {item.cafeName}
-                          </span>
-                          <span className={styles.queueDatePill}>
-                            {item.shortDate}
-                          </span>
+                        <div className={styles.authorName}>
+                          {selectedReview.author}
                         </div>
-                        <div className={styles.queueAuthorLine}>
-                          oleh {item.author} •{" "}
-                          {"★".repeat(Math.round(item.rating))}
-                          {"☆".repeat(5 - Math.round(item.rating))} (
-                          {item.rating.toFixed(1)})
+                        <div className={styles.authorMeta}>
+                          {selectedReview.handle} • {selectedReview.submittedAt}
                         </div>
                       </div>
                     </div>
-
-                    <div className={styles.queueRight}>
-                      <span
-                        className={
-                          idx === 0 ? styles.reviewPill : styles.queuedPill
-                        }
-                      >
-                        {idx === 0 ? "Tinjau" : "Antri"}
-                      </span>
-                      <span>›</span>
+                    <div className={styles.scoreBox}>
+                      ★ {selectedReview.rating.toFixed(1)}
                     </div>
-                  </button>
-                ))}
-              </div>
-            )}
+                  </div>
 
-            <div className={styles.infoFooterBox}>
-              ⇄ Setelah keputusan disimpan, status langsung diperbarui secara
-              realtime dan jumlah antrean berkurang otomatis di dashboard admin.
-            </div>
-          </section>
-        </div>
+                  <div className={styles.verifiedStrip}>
+                    ✓ {selectedReview.verifiedNote}
+                  </div>
+
+                  <div>
+                    <div className={styles.facilitySectionLabel}>
+                      Fasilitas yang Dilaporkan Kontributor:
+                    </div>
+                    <div className={styles.facilityList}>
+                      {selectedReview.facilities.map((fac) => (
+                        <span key={fac} className="zine-sticker">
+                          {fac}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className={`zine-quote ${styles.quoteBox}`}>
+                    <div className={styles.quoteHeading}>
+                      ❝ Kutipan Ulasan Kontributor
+                    </div>
+                    <p className={styles.quoteBody}>
+                      “{selectedReview.quoteText}”
+                    </p>
+                  </div>
+
+                  {actionError && (
+                    <div
+                      className={`${styles.decisionBanner} ${styles.decisionRejected}`}
+                      role="alert"
+                    >
+                      {actionError}
+                    </div>
+                  )}
+
+                  {selectedReview.rejectionReason && (
+                    <div
+                      className={`${styles.decisionBanner} ${styles.decisionRejected}`}
+                    >
+                      Alasan Penolakan: {selectedReview.rejectionReason}
+                    </div>
+                  )}
+
+                  {selectedReview.status === "published" && (
+                    <div
+                      className={`${styles.decisionBanner} ${styles.decisionPublished}`}
+                    >
+                      ✓ Ulasan ini sudah dipublikasikan ke halaman publik dan
+                      masuk perhitungan rating kafe.
+                    </div>
+                  )}
+
+                  {rejectingId === selectedReview.id && (
+                    <div className={styles.rejectFormBox}>
+                      <label
+                        htmlFor="rejectReasonInput"
+                        className={styles.rejectLabel}
+                      >
+                        Alasan Penolakan (Wajib Diisi):
+                      </label>
+                      <textarea
+                        id="rejectReasonInput"
+                        className={styles.rejectTextarea}
+                        placeholder="Tuliskan alasan penolakan ulasan secara jelas..."
+                        value={rejectReason}
+                        onChange={(e) => {
+                          setRejectReason(e.target.value);
+                          if (e.target.value.trim()) setRejectError("");
+                        }}
+                        disabled={isSubmittingAction}
+                      />
+                      {rejectError && (
+                        <span className={styles.errorMsg} role="alert">
+                          {rejectError}
+                        </span>
+                      )}
+                      <div className={styles.rejectActions}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRejectingId(null);
+                            setRejectReason("");
+                            setRejectError("");
+                          }}
+                          className={styles.btnSecondary}
+                          disabled={isSubmittingAction}
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleConfirmReject(selectedReview.id)}
+                          className={styles.btnConfirmReject}
+                          disabled={isSubmittingAction}
+                        >
+                          {isSubmittingAction
+                            ? "Menyimpan..."
+                            : "Simpan Penolakan"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedReview.status === "pending" && (
+                    <div>
+                      <div className={styles.actionSectionLabel}>
+                        Tindakan Admin:
+                      </div>
+                      <div className={styles.actionRow}>
+                        <button
+                          type="button"
+                          onClick={() => handlePublish(selectedReview.id)}
+                          className={styles.btnPublish}
+                          disabled={isSubmittingAction}
+                        >
+                          {isSubmittingAction
+                            ? "Memproses..."
+                            : "✓ Publikasikan"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRejectingId(selectedReview.id);
+                            setRejectError("");
+                            setActionError(null);
+                          }}
+                          className={styles.btnReject}
+                          disabled={isSubmittingAction}
+                        >
+                          ⊗ Tolak Ulasan
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </article>
+              )}
+            </section>
+
+            <section aria-label="Antrean moderasi">
+              <div className={styles.queueHeader}>
+                <div className={styles.queueTitleRow}>
+                  <h2 className={styles.queueTitle}>
+                    Berikutnya dalam Antrean
+                  </h2>
+                  <span className={styles.queueRemainingBadge}>
+                    [{otherQueueReviews.length} Kafe Lagi]
+                  </span>
+                </div>
+                <span className={styles.priorityHint}>Prioritas Waktu</span>
+              </div>
+
+              {otherQueueReviews.length === 0 ? (
+                <div className={`zine-card ${styles.emptyQueueCard}`}>
+                  Tidak ada ulasan lain pada daftar ini.
+                </div>
+              ) : (
+                <div className={styles.queueList}>
+                  {otherQueueReviews.map((item, idx) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedId(item.id);
+                        setRejectingId(null);
+                        setRejectError("");
+                        setActionError(null);
+                      }}
+                      className={`${styles.queueItem} ${
+                        selectedReview?.id === item.id
+                          ? styles.queueItemActive
+                          : ""
+                      }`}
+                    >
+                      <div className={styles.queueItemLeft}>
+                        <div className={styles.queueThumbWrap}>
+                          <Image
+                            src={item.image}
+                            alt={item.cafeName}
+                            fill
+                            sizes="46px"
+                            className={styles.queueThumb}
+                          />
+                        </div>
+                        <div>
+                          <div>
+                            <span className={styles.queueCafeName}>
+                              {item.cafeName}
+                            </span>
+                            <span className={styles.queueDatePill}>
+                              {item.shortDate}
+                            </span>
+                          </div>
+                          <div className={styles.queueAuthorLine}>
+                            oleh {item.author} •{" "}
+                            {"★".repeat(Math.round(item.rating))}
+                            {"☆".repeat(5 - Math.round(item.rating))} (
+                            {item.rating.toFixed(1)})
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className={styles.queueRight}>
+                        <span
+                          className={
+                            idx === 0 ? styles.reviewPill : styles.queuedPill
+                          }
+                        >
+                          {idx === 0 ? "Tinjau" : "Antri"}
+                        </span>
+                        <span>›</span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className={styles.infoFooterBox}>
+                ⇄ Setelah keputusan disimpan, status langsung diperbarui secara
+                realtime dan jumlah antrean berkurang otomatis di dashboard
+                admin.
+              </div>
+            </section>
+          </div>
+        )}
       </main>
 
       <nav className={styles.bottomNav} aria-label="Navigasi bawah">

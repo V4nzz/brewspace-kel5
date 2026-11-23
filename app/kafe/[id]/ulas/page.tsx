@@ -68,6 +68,8 @@ function TulisUlasanContent() {
   ]);
   const [ratingError, setRatingError] = useState("");
   const [textError, setTextError] = useState("");
+  const [submitError, setSubmitError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
@@ -117,8 +119,9 @@ function TulisUlasanContent() {
     );
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    setSubmitError("");
     let valid = true;
 
     if (rating < 1 || rating > 5) {
@@ -140,7 +143,48 @@ function TulisUlasanContent() {
 
     if (!valid) return;
 
-    setSubmitted(true);
+    setIsSubmitting(true);
+    try {
+      const res = await fetch("/api/reviews", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          cafeId: cafe.id,
+          rating,
+          text: trimmed,
+          facilities: selectedFacilities,
+        }),
+      });
+
+      if (res.status === 401) {
+        if (typeof window !== "undefined") {
+          localStorage.removeItem("brewspace_user");
+        }
+        router.replace(
+          `/login?next=/kafe/${cafeId}/ulas&cafe=${encodeURIComponent(cafe.name)}`
+        );
+        return;
+      }
+
+      if (res.status !== 404 && !res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        setSubmitError(
+          errJson?.error?.message ||
+            errJson?.message ||
+            `Gagal mengirim ulasan (Kode ${res.status}). Silakan coba lagi.`
+        );
+        return;
+      }
+
+      setSubmitted(true);
+    } catch {
+      setSubmitError(
+        "Tidak dapat terhubung ke server. Periksa koneksi internetmu lalu coba lagi."
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   if (checkingAuth) {
@@ -273,6 +317,12 @@ function TulisUlasanContent() {
           </section>
         ) : (
           <form onSubmit={handleSubmit} className={styles.form} noValidate>
+            {submitError && (
+              <div className={styles.inlineError} role="alert">
+                {submitError}
+              </div>
+            )}
+
             <div className={styles.ratingBox}>
               <div className={styles.sectionLabelRow}>
                 <span className={styles.sectionLabel}>
@@ -290,6 +340,7 @@ function TulisUlasanContent() {
                   <button
                     key={star}
                     type="button"
+                    disabled={isSubmitting}
                     onClick={() => {
                       setRating(star);
                       setRatingError("");
@@ -333,6 +384,7 @@ function TulisUlasanContent() {
                 id="reviewText"
                 className={styles.textarea}
                 maxLength={500}
+                disabled={isSubmitting}
                 placeholder="Ceritakan rasa kopi, suasana tempat, kenyamanan nugas, atau keramahan baristanya..."
                 value={reviewText}
                 onChange={(e) => {
@@ -374,6 +426,7 @@ function TulisUlasanContent() {
                       <input
                         type="checkbox"
                         checked={checked}
+                        disabled={isSubmitting}
                         onChange={() => toggleFacility(fac)}
                       />
                       <span>{fac}</span>
@@ -383,8 +436,14 @@ function TulisUlasanContent() {
               </div>
             </div>
 
-            <button type="submit" className={styles.submitBtn}>
-              Kirim Ulasan untuk Moderasi →
+            <button
+              type="submit"
+              className={styles.submitBtn}
+              disabled={isSubmitting}
+            >
+              {isSubmitting
+                ? "Mengirim ulasan..."
+                : "Kirim Ulasan untuk Moderasi →"}
             </button>
           </form>
         )}

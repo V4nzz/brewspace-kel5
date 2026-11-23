@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -71,6 +71,9 @@ const FILTER_OPTIONS = ["Semua", "Ada Wi-Fi", "Banyak stopkontak", "Area tenang"
 export default function JelajahiKafePage() {
   const router = useRouter();
   const [user, setUser] = useState<UserSession | null>(null);
+  const [cafes, setCafes] = useState<CafeItem[]>([]);
+  const [isLoadingCafes, setIsLoadingCafes] = useState(true);
+  const [cafesError, setCafesError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedFilter, setSelectedFilter] = useState("Semua");
   const [showFiltersMobile, setShowFiltersMobile] = useState(true);
@@ -91,6 +94,58 @@ export default function JelajahiKafePage() {
     return () => clearTimeout(timer);
   }, []);
 
+  const loadCafes = useCallback(async (isRetry = false) => {
+    if (isRetry) {
+      setIsLoadingCafes(true);
+      setCafesError(null);
+    }
+
+    try {
+      const res = await fetch("/api/cafes", { credentials: "include" });
+
+      if (res.status === 404) {
+        setCafes(SAMPLE_CAFES);
+        setCafesError(null);
+        return;
+      }
+
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        const message =
+          errJson?.error?.message ||
+          errJson?.message ||
+          `Gagal memuat daftar kafe (Kode ${res.status}).`;
+        setCafesError(message);
+        setCafes([]);
+        return;
+      }
+
+      const json = await res.json().catch(() => ({}));
+      const list = Array.isArray(json)
+        ? json
+        : Array.isArray(json?.data)
+          ? json.data
+          : [];
+
+      setCafes(list);
+      setCafesError(null);
+    } catch {
+      setCafesError(
+        "Tidak dapat terhubung ke server. Periksa koneksi internetmu lalu coba lagi."
+      );
+      setCafes([]);
+    } finally {
+      setIsLoadingCafes(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadCafes(false);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadCafes]);
+
   const handleLogout = async () => {
     try {
       await fetch("/api/auth/logout", {
@@ -98,7 +153,6 @@ export default function JelajahiKafePage() {
         credentials: "include",
       });
     } catch {
-      // Tetap lanjut bersihkan sesi lokal jika request gagal
     } finally {
       if (typeof window !== "undefined") {
         localStorage.removeItem("brewspace_user");
@@ -109,13 +163,13 @@ export default function JelajahiKafePage() {
     }
   };
 
-  const featuredCafe = SAMPLE_CAFES[0];
+  const featuredCafe = cafes.find((c) => c.featured) ?? cafes[0] ?? null;
   const isSearchingOrFiltering =
     searchQuery.trim().length > 0 || selectedFilter !== "Semua";
 
   const filteredCafes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return SAMPLE_CAFES.filter((cafe) => {
+    return cafes.filter((cafe) => {
       const matchQuery =
         !q ||
         cafe.name.toLowerCase().includes(q) ||
@@ -130,7 +184,7 @@ export default function JelajahiKafePage() {
 
       return matchQuery && matchFilter;
     });
-  }, [searchQuery, selectedFilter]);
+  }, [cafes, searchQuery, selectedFilter]);
 
   const resetFilter = () => {
     setSearchQuery("");
@@ -234,7 +288,11 @@ export default function JelajahiKafePage() {
           </div>
 
           {showFiltersMobile && (
-            <div className={styles.chipRow} role="group" aria-label="Filter fasilitas">
+            <div
+              className={styles.chipRow}
+              role="group"
+              aria-label="Filter fasilitas"
+            >
               {FILTER_OPTIONS.map((option) => (
                 <button
                   key={option}
@@ -251,163 +309,244 @@ export default function JelajahiKafePage() {
           )}
         </section>
 
-        {!isSearchingOrFiltering && (
-          <section aria-label="Kafe pilihan hari ini">
-            <div className={styles.sectionHeader}>
-              <h2 className={styles.sectionTitle}>★ Kafe Pilihan Hari Ini</h2>
-              <span className={styles.sectionTagBlue}>Kurasi Utama</span>
-            </div>
-
-            <article className={`zine-card ${styles.featuredCard}`}>
-              <Link href={`/kafe/${featuredCafe.id}`} className={styles.featuredImgWrap}>
-                <Image
-                  src={featuredCafe.image}
-                  alt={`Suasana interior ${featuredCafe.name}`}
-                  fill
-                  sizes="(max-width: 860px) 100vw, 520px"
-                  className={styles.featuredImg}
-                  priority
-                />
-                <span className={styles.stickerTopLeft}>Pilihan Redaksi</span>
-                <span className={styles.stickerBottomRight}>
-                  ● Buka sampai 22:00
-                </span>
-              </Link>
-
-              <div className={styles.featuredBody}>
-                <div className={styles.featuredHead}>
-                  <div>
-                    <Link href={`/kafe/${featuredCafe.id}`}>
-                      <h3 className={styles.cafeName}>{featuredCafe.name}</h3>
-                    </Link>
-                    <p className={styles.cafeArea}>
-                      {featuredCafe.area}, Bandar Lampung
-                    </p>
-                  </div>
-                  <div className={styles.ratingBox}>
-                    ★ {featuredCafe.rating} ({featuredCafe.reviewCount})
-                  </div>
-                </div>
-
-                <div className={styles.stickerGroup}>
-                  {featuredCafe.facilities.map((fac) => (
-                    <span key={fac} className="zine-sticker">
-                      {fac}
-                    </span>
-                  ))}
-                </div>
-
-                {featuredCafe.quote && (
-                  <div className={`zine-quote ${styles.quoteBox}`}>
-                    <span className={styles.quoteLabel}>❝ Catatan Penjelajah</span>
-                    <p className={styles.quoteText}>“{featuredCafe.quote.text}”</p>
-                    <div className={styles.quoteFooter}>
-                      <span>— {featuredCafe.quote.author}</span>
-                      {featuredCafe.quote.verified && (
-                        <span className={styles.verifiedTag}>Terverifikasi</span>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </article>
-          </section>
-        )}
-
-        <section aria-label="Daftar kafe">
-          <div className={styles.indexBanner}>
-            <div className={styles.indexBannerLeft}>
-              <h2 className={styles.sectionTitle}>
-                {isSearchingOrFiltering
-                  ? `Hasil Pencarian (${filteredCafes.length})`
-                  : "Daftar Kafe Terbaik"}
-              </h2>
-            </div>
-            {isSearchingOrFiltering ? (
-              <button
-                type="button"
-                onClick={resetFilter}
-                className={styles.zineLink}
-                style={{ background: "none", border: "none", cursor: "pointer" }}
-              >
-                Reset Filter ×
-              </button>
-            ) : (
-              <span className={styles.zineLink}>Terbaru</span>
-            )}
-          </div>
-
-          {filteredCafes.length === 0 ? (
+        {isLoadingCafes ? (
+          <section aria-label="Memuat daftar kafe">
             <div className={`zine-card ${styles.emptyState}`}>
               <p>
-                <strong>Belum ada kafe yang cocok</strong> dengan pencarian atau
-                filter yang kamu pilih.
+                <strong>Memuat daftar kafe...</strong>
+              </p>
+              <p style={{ fontSize: "0.9rem", color: "#4B5563" }}>
+                Sedang mengambil data kafe terbaru dari BrewSpace.
+              </p>
+            </div>
+          </section>
+        ) : cafesError ? (
+          <section aria-label="Gagal memuat daftar kafe">
+            <div className={`zine-card ${styles.emptyState}`} role="alert">
+              <p>
+                <strong>Gagal memuat data kafe</strong>
+              </p>
+              <p style={{ fontSize: "0.9rem", color: "#4B5563" }}>
+                {cafesError}
               </p>
               <button
                 type="button"
-                onClick={resetFilter}
+                onClick={() => loadCafes(true)}
                 className={styles.btnPrimary}
               >
-                Hapus filter
+                Coba Lagi
               </button>
             </div>
-          ) : (
-            <div className={styles.catalogGrid}>
-              {filteredCafes.map((cafe) => (
-                <article key={cafe.id} className={`zine-card ${styles.catalogCard}`}>
-                  <div className={styles.catalogTop}>
-                    <Link href={`/kafe/${cafe.id}`} className={styles.thumbWrap}>
-                      <Image
-                        src={cafe.image}
-                        alt={`Foto ${cafe.name}`}
-                        fill
-                        sizes="96px"
-                        className={styles.thumbImg}
-                      />
-                      <span className={styles.thumbAreaTag}>{cafe.area}</span>
-                    </Link>
+          </section>
+        ) : (
+          <>
+            {!isSearchingOrFiltering && featuredCafe && (
+              <section aria-label="Kafe pilihan hari ini">
+                <div className={styles.sectionHeader}>
+                  <h2 className={styles.sectionTitle}>
+                    ★ Kafe Pilihan Hari Ini
+                  </h2>
+                  <span className={styles.sectionTagBlue}>Kurasi Utama</span>
+                </div>
 
-                    <div className={styles.catalogInfo}>
-                      <div className={styles.catalogTitleRow}>
-                        <Link href={`/kafe/${cafe.id}`}>
-                          <h3 className={styles.cafeName}>{cafe.name}</h3>
+                <article className={`zine-card ${styles.featuredCard}`}>
+                  <Link
+                    href={`/kafe/${featuredCafe.id}`}
+                    className={styles.featuredImgWrap}
+                  >
+                    <Image
+                      src={featuredCafe.image}
+                      alt={`Suasana interior ${featuredCafe.name}`}
+                      fill
+                      sizes="(max-width: 860px) 100vw, 520px"
+                      className={styles.featuredImg}
+                      priority
+                    />
+                    <span className={styles.stickerTopLeft}>
+                      Pilihan Redaksi
+                    </span>
+                    <span className={styles.stickerBottomRight}>
+                      ● Buka sampai {featuredCafe.openUntil}
+                    </span>
+                  </Link>
+
+                  <div className={styles.featuredBody}>
+                    <div className={styles.featuredHead}>
+                      <div>
+                        <Link href={`/kafe/${featuredCafe.id}`}>
+                          <h3 className={styles.cafeName}>
+                            {featuredCafe.name}
+                          </h3>
                         </Link>
-                        <span className={styles.openBadge}>BUKA</span>
+                        <p className={styles.cafeArea}>
+                          {featuredCafe.area}, Bandar Lampung
+                        </p>
                       </div>
-                      <p className={styles.catalogAddress}>{cafe.address}</p>
-                      <p className={styles.catalogRating}>
-                        ★ {cafe.rating} • {cafe.reviewCount} ulasan
-                      </p>
-                      <div className={styles.stickerGroup}>
-                        {cafe.facilities.slice(0, 2).map((fac) => (
-                          <span key={fac} className="zine-sticker">
-                            {fac}
-                          </span>
-                        ))}
+                      <div className={styles.ratingBox}>
+                        ★ {featuredCafe.rating} ({featuredCafe.reviewCount})
                       </div>
                     </div>
-                  </div>
 
-                  {!cafe.featured && cafe.quote && (
-                    <div className={`zine-quote ${styles.quoteBox}`}>
-                      <p className={styles.quoteText}>“{cafe.quote.text}”</p>
-                      <div className={styles.quoteFooter}>
-                        <span>— {cafe.quote.author}</span>
-                      </div>
+                    <div className={styles.stickerGroup}>
+                      {featuredCafe.facilities.map((fac) => (
+                        <span key={fac} className="zine-sticker">
+                          {fac}
+                        </span>
+                      ))}
                     </div>
-                  )}
 
-                  <div className={styles.catalogFooter}>
-                    <span>Buka sampai {cafe.openUntil}</span>
-                    <Link href={`/kafe/${cafe.id}`} className={styles.zineLink}>
-                      Lihat Detail →
-                    </Link>
+                    {featuredCafe.quote && (
+                      <div className={`zine-quote ${styles.quoteBox}`}>
+                        <span className={styles.quoteLabel}>
+                          ❝ Catatan Penjelajah
+                        </span>
+                        <p className={styles.quoteText}>
+                          “{featuredCafe.quote.text}”
+                        </p>
+                        <div className={styles.quoteFooter}>
+                          <span>— {featuredCafe.quote.author}</span>
+                          {featuredCafe.quote.verified && (
+                            <span className={styles.verifiedTag}>
+                              Terverifikasi
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </article>
-              ))}
-            </div>
-          )}
-        </section>
+              </section>
+            )}
+
+            <section aria-label="Daftar kafe">
+              <div className={styles.indexBanner}>
+                <div className={styles.indexBannerLeft}>
+                  <h2 className={styles.sectionTitle}>
+                    {isSearchingOrFiltering
+                      ? `Hasil Pencarian (${filteredCafes.length})`
+                      : "Daftar Kafe Terbaik"}
+                  </h2>
+                </div>
+                {isSearchingOrFiltering ? (
+                  <button
+                    type="button"
+                    onClick={resetFilter}
+                    className={styles.zineLink}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Reset Filter ×
+                  </button>
+                ) : (
+                  <span className={styles.zineLink}>Terbaru</span>
+                )}
+              </div>
+
+              {cafes.length === 0 ? (
+                <div className={`zine-card ${styles.emptyState}`}>
+                  <p>
+                    <strong>Belum ada kafe yang terdaftar</strong> di katalog
+                    BrewSpace saat ini.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => loadCafes(true)}
+                    className={styles.btnPrimary}
+                  >
+                    Muat Ulang
+                  </button>
+                </div>
+              ) : filteredCafes.length === 0 ? (
+                <div className={`zine-card ${styles.emptyState}`}>
+                  <p>
+                    <strong>Belum ada kafe yang cocok</strong> dengan pencarian
+                    atau filter yang kamu pilih.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={resetFilter}
+                    className={styles.btnPrimary}
+                  >
+                    Hapus filter
+                  </button>
+                </div>
+              ) : (
+                <div className={styles.catalogGrid}>
+                  {filteredCafes.map((cafe) => (
+                    <article
+                      key={cafe.id}
+                      className={`zine-card ${styles.catalogCard}`}
+                    >
+                      <div className={styles.catalogTop}>
+                        <Link
+                          href={`/kafe/${cafe.id}`}
+                          className={styles.thumbWrap}
+                        >
+                          <Image
+                            src={cafe.image}
+                            alt={`Foto ${cafe.name}`}
+                            fill
+                            sizes="96px"
+                            className={styles.thumbImg}
+                          />
+                          <span className={styles.thumbAreaTag}>
+                            {cafe.area}
+                          </span>
+                        </Link>
+
+                        <div className={styles.catalogInfo}>
+                          <div className={styles.catalogTitleRow}>
+                            <Link href={`/kafe/${cafe.id}`}>
+                              <h3 className={styles.cafeName}>{cafe.name}</h3>
+                            </Link>
+                            <span className={styles.openBadge}>BUKA</span>
+                          </div>
+                          <p className={styles.catalogAddress}>
+                            {cafe.address}
+                          </p>
+                          <p className={styles.catalogRating}>
+                            ★ {cafe.rating} • {cafe.reviewCount} ulasan
+                          </p>
+                          <div className={styles.stickerGroup}>
+                            {cafe.facilities.slice(0, 2).map((fac) => (
+                              <span key={fac} className="zine-sticker">
+                                {fac}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      {!cafe.featured && cafe.quote && (
+                        <div className={`zine-quote ${styles.quoteBox}`}>
+                          <p className={styles.quoteText}>
+                            “{cafe.quote.text}”
+                          </p>
+                          <div className={styles.quoteFooter}>
+                            <span>— {cafe.quote.author}</span>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className={styles.catalogFooter}>
+                        <span>Buka sampai {cafe.openUntil}</span>
+                        <Link
+                          href={`/kafe/${cafe.id}`}
+                          className={styles.zineLink}
+                        >
+                          Lihat Detail →
+                        </Link>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+          </>
+        )}
 
         <section className={styles.ctaBanner}>
           <span className={styles.ctaKicker}>Ruang Kontributor</span>
@@ -417,7 +556,11 @@ export default function JelajahiKafePage() {
             menemukan kafe terbaik di Bandar Lampung.
           </p>
           <Link
-            href={user ? "/kafe/kedai-sela/ulas" : "/login?next=/kafe/kedai-sela/ulas"}
+            href={
+              user
+                ? "/kafe/kedai-sela/ulas"
+                : "/login?next=/kafe/kedai-sela/ulas"
+            }
             className={styles.ctaBtn}
           >
             Tulis Ulasan Baru ✎
@@ -426,7 +569,10 @@ export default function JelajahiKafePage() {
       </main>
 
       <nav className={styles.bottomNav} aria-label="Navigasi bawah">
-        <Link href="/" className={`${styles.bottomNavItem} ${styles.bottomNavActive}`}>
+        <Link
+          href="/"
+          className={`${styles.bottomNavItem} ${styles.bottomNavActive}`}
+        >
           <span>🧭</span>
           <span>Jelajahi</span>
         </Link>
@@ -438,7 +584,9 @@ export default function JelajahiKafePage() {
           <span>Ulasan</span>
         </Link>
         <Link
-          href={user ? "/kafe/kedai-sela/ulas" : "/login?next=/kafe/kedai-sela/ulas"}
+          href={
+            user ? "/kafe/kedai-sela/ulas" : "/login?next=/kafe/kedai-sela/ulas"
+          }
           className={styles.bottomNavItem}
         >
           <span>✎</span>
