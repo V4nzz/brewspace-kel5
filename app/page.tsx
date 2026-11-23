@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import styles from "./page.module.css";
-import Image from "next/image";
 
 interface UserSession {
   id: number;
@@ -100,6 +100,8 @@ export default function JelajahiKafePage() {
   };
 
   const featuredCafe = SAMPLE_CAFES[0];
+  const isSearchingOrFiltering =
+    searchQuery.trim().length > 0 || selectedFilter !== "Semua";
 
   const filteredCafes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -130,22 +132,14 @@ export default function JelajahiKafePage() {
       <header className={styles.header}>
         <div className={styles.headerInner}>
           <Link href="/" className={styles.brand}>
-            <div className={styles.logoBox} aria-hidden="true">
-              BS
-            </div>
+                <Image src="/logobs.png" alt="Logo BrewSpace" width={40} height={40} />
             <div>
-              <div className={styles.brandTitleRow}>
-                <span className={styles.brandName}>BREWSPACE</span>
-                <span className={styles.zineBadge}>ZINE #04</span>
-              </div>
+              <div className={styles.brandName}>BrewSpace</div>
               <div className={styles.brandSub}>Jelajahi</div>
             </div>
           </Link>
 
           <nav className={styles.desktopNav} aria-label="Navigasi utama">
-            <Link href="/" className={styles.navLink}>
-              Jelajahi Kafe
-            </Link>
             {user ? (
               <>
                 <Link href="/ulasan-saya" className={styles.navLink}>
@@ -165,9 +159,14 @@ export default function JelajahiKafePage() {
                 </button>
               </>
             ) : (
-              <Link href="/login" className={styles.btnPrimary}>
-                Masuk
-              </Link>
+              <>
+                <Link href="/register" className={styles.btnOutline}>
+                  Daftar
+                </Link>
+                <Link href="/login" className={styles.btnPrimary}>
+                  Masuk
+                </Link>
+              </>
             )}
           </nav>
 
@@ -192,58 +191,53 @@ export default function JelajahiKafePage() {
       </header>
 
       <main className={styles.main}>
-        <section className={styles.heroGrid}>
-          <div>
-            <div className={styles.kickerRow}>
-              <span className={styles.kickerTag}>Koran Kafe Urban</span>
-              <span className={styles.kickerSub}>Edisi Kota Bandar Lampung</span>
-            </div>
-
-            <h1 className={styles.heroTitle}>
-              Ngopi di mana
-              <br />
-              hari ini?
-            </h1>
-
-            <div className={styles.searchRow}>
-              <input
-                type="search"
-                className={styles.searchInput}
-                placeholder="Cari nama kafe atau lokasi..."
-                aria-label="Cari nama kafe atau lokasi"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-              <button
-                type="button"
-                className={styles.filterIconBtn}
-                onClick={() => setShowFiltersMobile((prev) => !prev)}
-                aria-label="Tampilkan atau sembunyikan filter fasilitas"
-                title="Filter fasilitas"
-              >
-                ☰
-              </button>
-            </div>
-
-            {showFiltersMobile && (
-              <div className={styles.chipRow} role="group" aria-label="Filter fasilitas">
-                {FILTER_OPTIONS.map((option) => (
-                  <button
-                    key={option}
-                    type="button"
-                    onClick={() => setSelectedFilter(option)}
-                    className={`${styles.chip} ${
-                      selectedFilter === option ? styles.chipActive : ""
-                    }`}
-                  >
-                    {option}
-                  </button>
-                ))}
-              </div>
-            )}
+        <section className={styles.heroSection}>
+          <div className={styles.kickerRow}>
+            <span className={styles.kickerTag}>Koran Kafe Urban</span>
           </div>
 
-          <div>
+          <h1 className={styles.heroTitle}>Ngopi di mana hari ini?</h1>
+
+          <div className={styles.searchRow}>
+            <input
+              type="search"
+              className={styles.searchInput}
+              placeholder="Cari nama kafe atau lokasi..."
+              aria-label="Cari nama kafe atau lokasi"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+            <button
+              type="button"
+              className={styles.filterIconBtn}
+              onClick={() => setShowFiltersMobile((prev) => !prev)}
+              aria-label="Tampilkan atau sembunyikan filter fasilitas"
+              title="Filter fasilitas"
+            >
+              ☰
+            </button>
+          </div>
+
+          {showFiltersMobile && (
+            <div className={styles.chipRow} role="group" aria-label="Filter fasilitas">
+              {FILTER_OPTIONS.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => setSelectedFilter(option)}
+                  className={`${styles.chip} ${
+                    selectedFilter === option ? styles.chipActive : ""
+                  }`}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {!isSearchingOrFiltering && (
+          <section aria-label="Kafe pilihan hari ini">
             <div className={styles.sectionHeader}>
               <h2 className={styles.sectionTitle}>★ Kafe Pilihan Hari Ini</h2>
               <span className={styles.sectionTagBlue}>Kurasi Utama</span>
@@ -252,64 +246,80 @@ export default function JelajahiKafePage() {
             <article className={`zine-card ${styles.featuredCard}`}>
               <Link href={`/kafe/${featuredCafe.id}`} className={styles.featuredImgWrap}>
                 <Image
-                    src={featuredCafe.image}
-                    alt={`Suasana interior ${featuredCafe.name}`}
-                    fill
-                    sizes="(max-width: 860px) 100vw, 50vw"
-                    className={styles.featuredImg}
-                    priority
+                  src={featuredCafe.image}
+                  alt={`Suasana interior ${featuredCafe.name}`}
+                  fill
+                  sizes="(max-width: 860px) 100vw, 520px"
+                  className={styles.featuredImg}
+                  priority
                 />
-                <span className={styles.stickerTopLeft}>Pilihan Redaksi #01</span>
+                <span className={styles.stickerTopLeft}>Pilihan Redaksi</span>
                 <span className={styles.stickerBottomRight}>
                   ● Buka sampai 22:00
                 </span>
               </Link>
 
-              <div className={styles.featuredHead}>
-                <div>
-                  <Link href={`/kafe/${featuredCafe.id}`}>
-                    <h3 className={styles.cafeName}>{featuredCafe.name}</h3>
-                  </Link>
-                  <p className={styles.cafeArea}>
-                    {featuredCafe.area}, Bandar Lampung
-                  </p>
-                </div>
-                <div className={styles.ratingBox}>
-                  ★ {featuredCafe.rating} ({featuredCafe.reviewCount})
-                </div>
-              </div>
-
-              <div className={styles.stickerGroup}>
-                {featuredCafe.facilities.map((fac) => (
-                  <span key={fac} className="zine-sticker">
-                    {fac}
-                  </span>
-                ))}
-              </div>
-
-              {featuredCafe.quote && (
-                <div className={`zine-quote ${styles.quoteBox}`}>
-                  <span className={styles.quoteLabel}>❝ Catatan Penjelajah</span>
-                  <p className={styles.quoteText}>“{featuredCafe.quote.text}”</p>
-                  <div className={styles.quoteFooter}>
-                    <span>— {featuredCafe.quote.author}</span>
-                    {featuredCafe.quote.verified && (
-                      <span className={styles.verifiedTag}>Terverifikasi</span>
-                    )}
+              <div className={styles.featuredBody}>
+                <div className={styles.featuredHead}>
+                  <div>
+                    <Link href={`/kafe/${featuredCafe.id}`}>
+                      <h3 className={styles.cafeName}>{featuredCafe.name}</h3>
+                    </Link>
+                    <p className={styles.cafeArea}>
+                      {featuredCafe.area}, Bandar Lampung
+                    </p>
+                  </div>
+                  <div className={styles.ratingBox}>
+                    ★ {featuredCafe.rating} ({featuredCafe.reviewCount})
                   </div>
                 </div>
-              )}
+
+                <div className={styles.stickerGroup}>
+                  {featuredCafe.facilities.map((fac) => (
+                    <span key={fac} className="zine-sticker">
+                      {fac}
+                    </span>
+                  ))}
+                </div>
+
+                {featuredCafe.quote && (
+                  <div className={`zine-quote ${styles.quoteBox}`}>
+                    <span className={styles.quoteLabel}>❝ Catatan Penjelajah</span>
+                    <p className={styles.quoteText}>“{featuredCafe.quote.text}”</p>
+                    <div className={styles.quoteFooter}>
+                      <span>— {featuredCafe.quote.author}</span>
+                      {featuredCafe.quote.verified && (
+                        <span className={styles.verifiedTag}>Terverifikasi</span>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
             </article>
-          </div>
-        </section>
+          </section>
+        )}
 
         <section aria-label="Daftar kafe">
           <div className={styles.indexBanner}>
             <div className={styles.indexBannerLeft}>
-              <span className={styles.issueNum}>04</span>
-              <h2 className={styles.sectionTitle}>Edisi Bulan Ini: Kafe Terbaik</h2>
+              <h2 className={styles.sectionTitle}>
+                {isSearchingOrFiltering
+                  ? `Hasil Pencarian (${filteredCafes.length})`
+                  : "Daftar Kafe Terbaik"}
+              </h2>
             </div>
-            <span className={styles.zineLink}>Terbaru</span>
+            {isSearchingOrFiltering ? (
+              <button
+                type="button"
+                onClick={resetFilter}
+                className={styles.zineLink}
+                style={{ background: "none", border: "none", cursor: "pointer" }}
+              >
+                Reset Filter ×
+              </button>
+            ) : (
+              <span className={styles.zineLink}>Terbaru</span>
+            )}
           </div>
 
           {filteredCafes.length === 0 ? (
@@ -336,7 +346,7 @@ export default function JelajahiKafePage() {
                         src={cafe.image}
                         alt={`Foto ${cafe.name}`}
                         fill
-                        sizes="104px"
+                        sizes="96px"
                         className={styles.thumbImg}
                       />
                       <span className={styles.thumbAreaTag}>{cafe.area}</span>
@@ -375,7 +385,7 @@ export default function JelajahiKafePage() {
                   <div className={styles.catalogFooter}>
                     <span>Buka sampai {cafe.openUntil}</span>
                     <Link href={`/kafe/${cafe.id}`} className={styles.zineLink}>
-                      Lihat Zine →
+                      Lihat Detail →
                     </Link>
                   </div>
                 </article>
@@ -388,8 +398,8 @@ export default function JelajahiKafePage() {
           <span className={styles.ctaKicker}>Ruang Kontributor</span>
           <h2 className={styles.ctaTitle}>Punya Spot Ngopi Tersembunyi?</h2>
           <p className={styles.ctaDesc}>
-            Kirimkan rekomendasi dan ulasan zine Anda. Dapatkan stempel kurator
-            resmi BrewSpace edisi berikutnya!
+            Kirimkan rekomendasi dan ulasan Anda untuk membantu komunitas
+            menemukan kafe terbaik di Bandar Lampung.
           </p>
           <Link
             href={user ? "/kafe/kedai-sela/ulas" : "/login?next=/kafe/kedai-sela/ulas"}

@@ -110,15 +110,10 @@ export default function UlasanSayaPage() {
       <header className={styles.header}>
         <div className={styles.headerInner}>
           <Link href="/" className={styles.brand}>
-            <div className={styles.logoBox} aria-hidden="true">
-              BS
-            </div>
+                <Image src="/logobs.png" alt="Logo BrewSpace" width={40} height={40} />
             <div>
-              <div className={styles.brandTitleRow}>
-                <span className={styles.brandName}>BREWSPACE</span>
-                <span className={styles.zineBadge}>ZINE #04</span>
-              </div>
-              <div className={styles.brandSub}>Ulasan Saya</div>
+              <div className={styles.brandName}>BrewSpace</div>
+              <div className={styles.brandSub}>Jelajahi</div>
             </div>
           </Link>
 
@@ -150,7 +145,7 @@ export default function UlasanSayaPage() {
 
       <main className={styles.main}>
         <section>
-          <span className={styles.kickerTag}>📄 Dokumen Kurasi Kopi #05</span>
+          <span className={styles.kickerTag}> Dokumen Kurasi Kopi</span>
           <h1 className={styles.pageTitle}>Arsip Ulasan Saya</h1>
           <p className={styles.pageDesc}>
             Daftar ulasan independen yang pernah kamu kirimkan untuk komunitas

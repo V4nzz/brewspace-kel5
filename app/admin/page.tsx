@@ -198,15 +198,10 @@ export default function ModerasiAdminPage() {
       <header className={styles.header}>
         <div className={styles.headerInner}>
           <Link href="/" className={styles.brand}>
-            <div className={styles.logoBox} aria-hidden="true">
-              BS
-            </div>
+                <Image src="/logobs.png" alt="Logo BrewSpace" width={40} height={40} />
             <div>
-              <div className={styles.brandTitleRow}>
-                <span className={styles.brandName}>BREWSPACE</span>
-                <span className={styles.zineBadge}>ZINE #04</span>
-              </div>
-              <div className={styles.brandSub}>Moderasi</div>
+              <div className={styles.brandName}>BrewSpace</div>
+              <div className={styles.brandSub}>Jelajahi</div>
             </div>
           </Link>
 
@@ -217,7 +212,7 @@ export default function ModerasiAdminPage() {
             <Link href="/ulasan-saya" className={styles.desktopLink}>
               Ulasan Saya
             </Link>
-            <span className={styles.avatarBadge} title={user?.name || "Kurator Admin"}>
+            <span className={styles.avatarBadge} title={user?.name || "Admin"}>
               {user ? user.name.charAt(0).toUpperCase() : "AD"}
             </span>
           </div>
@@ -227,11 +222,11 @@ export default function ModerasiAdminPage() {
       <main className={styles.main}>
         <section>
           <span className={styles.kickerTag}>
-            🛡 Panel Kurator Admin // BrewSpace Edisi #04
+            🛡 Panel Admin // BrewSpace
           </span>
           <h1 className={styles.pageTitle}>Moderasi Ulasan Kafe</h1>
           <p className={styles.pageDesc}>
-            Hanya ulasan yang disetujui kurator yang akan tampil di halaman
+            Hanya ulasan yang disetujui admin yang akan tampil di halaman
             publik dan dihitung ke dalam skor rating kafe.
           </p>
         </section>
@@ -409,7 +404,7 @@ export default function ModerasiAdminPage() {
                 {selectedReview.status === "pending" && (
                   <div>
                     <div className={styles.actionSectionLabel}>
-                      Tindakan Kurator:
+                      Tindakan Admin:
                     </div>
                     <div className={styles.actionRow}>
                       <button
@@ -509,7 +504,7 @@ export default function ModerasiAdminPage() {
 
             <div className={styles.infoFooterBox}>
               ⇄ Setelah keputusan disimpan, status langsung diperbarui secara
-              realtime dan jumlah antrean berkurang otomatis di dashboard kurator.
+              realtime dan jumlah antrean berkurang otomatis di dashboard admin.
             </div>
           </section>
         </div>

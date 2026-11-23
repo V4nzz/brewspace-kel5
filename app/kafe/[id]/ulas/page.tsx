@@ -117,15 +117,10 @@ function TulisUlasanContent() {
       <header className={styles.header}>
         <div className={styles.headerInner}>
           <Link href="/" className={styles.brand}>
-            <div className={styles.logoBox} aria-hidden="true">
-              BS
-            </div>
+                <Image src="/logobs.png" alt="Logo BrewSpace" width={40} height={40} />
             <div>
-              <div className={styles.brandTitleRow}>
-                <span className={styles.brandName}>BREWSPACE</span>
-                <span className={styles.zineBadge}>ZINE #04</span>
-              </div>
-              <div className={styles.brandSub}>Tulis Ulasan</div>
+              <div className={styles.brandName}>BrewSpace</div>
+              <div className={styles.brandSub}>Jelajahi</div>
             </div>
           </Link>
 
@@ -145,7 +140,7 @@ function TulisUlasanContent() {
         <Link href={`/kafe/${cafe.id}`} className={styles.subBarLeft}>
           ← Batal &amp; Kembali ke {cafe.name}
         </Link>
-        <div className={styles.subBarRight}>Edisi #04 / Kontribusi</div>
+        <div className={styles.subBarRight}>Ulasan</div>
       </div>
 
       <main className={styles.main}>

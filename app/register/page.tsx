@@ -86,7 +86,6 @@ export default function RegisterPage() {
           <Link href="/" className={styles.backLink}>
             ← Kembali ke Katalog
           </Link>
-          <span className={styles.editionBadge}>Edisi #04 // BDL</span>
         </div>
 
         <div className={styles.splitGrid}>
@@ -111,7 +110,7 @@ export default function RegisterPage() {
 
             <div className={styles.heroStats}>
               <div>✓ 100% Ulasan Terverifikasi</div>
-              <div>☕ Kolektif Kafe Lokal</div>
+              <div>✓ Kolektif Kafe Lokal</div>
             </div>
           </section>
 
@@ -159,7 +158,7 @@ export default function RegisterPage() {
                     id="name"
                     type="text"
                     className={styles.input}
-                    placeholder="Dian Pratiwi"
+                    placeholder=" Kazu Tokita"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     autoComplete="name"
@@ -180,7 +179,7 @@ export default function RegisterPage() {
                     id="username"
                     type="text"
                     className={styles.input}
-                    placeholder="dianprat"
+                    placeholder="tokita"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     autoComplete="username"
@@ -201,7 +200,7 @@ export default function RegisterPage() {
                     id="email"
                     type="email"
                     className={styles.input}
-                    placeholder="dian.pratiwi@email.com"
+                    placeholder="tokita@email.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     autoComplete="email"
@@ -268,7 +267,7 @@ export default function RegisterPage() {
             </form>
 
             <div className={styles.loginPrompt}>
-              Sudah punya akun zine?{" "}
+              Sudah punya akun?{" "}
               <Link href="/login" className={styles.loginLink}>
                 Masuk sekarang.
               </Link>
@@ -281,7 +280,7 @@ export default function RegisterPage() {
             “Ulasan di BrewSpace ditulis oleh pelanggan jujur dan barista lokal
             tanpa endorse komersial terselubung.”
           </p>
-          <p className={styles.footerQuoteAuthor}>— Redaksi Zine Kopi</p>
+          <p className={styles.footerQuoteAuthor}>— Redaksi Komunitas Kopi</p>
         </div>
       </div>
     </div>

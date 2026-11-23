@@ -67,7 +67,6 @@ function LoginContent() {
           <Link href="/" className={styles.backLink}>
             ← {cafeName ? `Kembali ke ${cafeName}` : "Kembali ke Katalog"}
           </Link>
-          <span className={styles.editionBadge}>Edisi #04 // BDL</span>
         </div>
 
         <div className={styles.splitGrid}>
@@ -93,7 +92,7 @@ function LoginContent() {
 
             <div className={styles.heroStats}>
               <div>✓ 100% Ulasan Terverifikasi</div>
-              <div>☕ Kolektif Kafe Lokal</div>
+              <div>✓ Kolektif Kafe Lokal</div>
             </div>
           </section>
 
@@ -135,7 +134,7 @@ function LoginContent() {
                     id="email"
                     type="text"
                     className={styles.input}
-                    placeholder="dian.pratiwi@email.com"
+                    placeholder="tokita@email.com"
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
                     autoComplete="username"
@@ -197,7 +196,7 @@ function LoginContent() {
             </form>
 
             <div className={styles.registerPrompt}>
-              Belum punya akun zine?{" "}
+              Belum punya akun?{" "}
               <Link href="/register" className={styles.registerLink}>
                 Daftar gratis dalam 30 detik.
               </Link>
@@ -210,7 +209,7 @@ function LoginContent() {
             “Ulasan di BrewSpace ditulis oleh pelanggan jujur dan barista lokal
             tanpa endorse komersial terselubung.”
           </p>
-          <p className={styles.footerQuoteAuthor}>— Redaksi Zine Kopi</p>
+          <p className={styles.footerQuoteAuthor}>— Redaksi Komunitas Kopi</p>
         </div>
       </div>
     </div>
