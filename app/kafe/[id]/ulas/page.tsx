@@ -3,7 +3,7 @@
 import { FormEvent, Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import styles from "./page.module.css";
 
 interface UserSession {
@@ -53,11 +53,13 @@ const FACILITY_OPTIONS = [
 ];
 
 function TulisUlasanContent() {
+  const router = useRouter();
   const params = useParams<{ id: string }>();
   const cafeId = typeof params?.id === "string" ? params.id : "kedai-sela";
   const cafe = CAFES[cafeId] ?? CAFES["kedai-sela"];
 
   const [user, setUser] = useState<UserSession | null>(null);
+  const [checkingAuth, setCheckingAuth] = useState(true);
   const [rating, setRating] = useState<number>(0);
   const [reviewText, setReviewText] = useState("");
   const [selectedFacilities, setSelectedFacilities] = useState<string[]>([
@@ -69,18 +71,45 @@ function TulisUlasanContent() {
   const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
-    const fetchSession = async () => {
+    if (typeof window === "undefined") return;
+    const timer = setTimeout(() => {
       try {
-        const res = await fetch("/api/auth/me", { credentials: "include" });
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.user) setUser(data.user);
+        const raw = localStorage.getItem("brewspace_user");
+        if (!raw) {
+          router.replace(
+            `/login?next=/kafe/${cafeId}/ulas&cafe=${encodeURIComponent(cafe.name)}`
+          );
+          return;
         }
+        setUser(JSON.parse(raw));
+        setCheckingAuth(false);
       } catch {
+        localStorage.removeItem("brewspace_user");
+        router.replace(
+          `/login?next=/kafe/${cafeId}/ulas&cafe=${encodeURIComponent(cafe.name)}`
+        );
       }
-    };
-    fetchSession();
-  }, []);
+    }, 0);
+
+    return () => clearTimeout(timer);
+  }, [router, cafeId, cafe.name]);
+
+  const handleLogout = async () => {
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "include",
+      });
+    } catch {
+    } finally {
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("brewspace_user");
+      }
+      setUser(null);
+      router.push("/login");
+      router.refresh();
+    }
+  };
 
   const toggleFacility = (fac: string) => {
     setSelectedFacilities((prev) =>
@@ -101,7 +130,9 @@ function TulisUlasanContent() {
 
     const trimmed = reviewText.trim();
     if (trimmed.length < 20) {
-      setTextError("Ceritakan pengalamanmu minimal 20 karakter agar membantu pembaca lain.");
+      setTextError(
+        "Ceritakan pengalamanmu minimal 20 karakter agar membantu pembaca lain."
+      );
       valid = false;
     } else {
       setTextError("");
@@ -112,27 +143,64 @@ function TulisUlasanContent() {
     setSubmitted(true);
   };
 
+  if (checkingAuth) {
+    return (
+      <div
+        className={styles.page}
+        style={{ display: "grid", placeItems: "center", padding: "24px" }}
+      >
+        <div
+          className="zine-card"
+          style={{ padding: "24px 32px", textAlign: "center" }}
+        >
+          <p style={{ fontWeight: 800 }}>Memeriksa sesi...</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className={styles.page}>
       <header className={styles.header}>
         <div className={styles.headerInner}>
           <Link href="/" className={styles.brand}>
-                <Image src="/logobs.png" alt="Logo BrewSpace" width={40} height={40} />
+            <Image
+              src="/logobs.png"
+              alt="Logo BrewSpace"
+              width={40}
+              height={40}
+            />
             <div>
               <div className={styles.brandName}>BrewSpace</div>
               <div className={styles.brandSub}>Jelajahi</div>
             </div>
           </Link>
 
-          {user ? (
-            <Link href="/ulasan-saya" className={styles.avatarBadge} title={user.name}>
-              {user.name.charAt(0).toUpperCase()}
-            </Link>
-          ) : (
-            <Link href="/login" className="zine-sticker">
-              Masuk
-            </Link>
-          )}
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            {user ? (
+              <>
+                <Link
+                  href="/ulasan-saya"
+                  className={styles.avatarBadge}
+                  title={user.name}
+                >
+                  {user.name.charAt(0).toUpperCase()}
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="zine-sticker"
+                  style={{ cursor: "pointer" }}
+                >
+                  Keluar
+                </button>
+              </>
+            ) : (
+              <Link href="/login" className="zine-sticker">
+                Masuk
+              </Link>
+            )}
+          </div>
         </div>
       </header>
 
@@ -195,7 +263,9 @@ function TulisUlasanContent() {
             </div>
 
             <div className={styles.successFooter}>
-              <span className={styles.statusLabel}>Status: Menunggu Moderasi</span>
+              <span className={styles.statusLabel}>
+                Status: Menunggu Moderasi
+              </span>
               <Link href="/ulasan-saya" className={styles.viewReviewsBtn}>
                 Lihat Ulasan Saya
               </Link>
@@ -211,7 +281,11 @@ function TulisUlasanContent() {
                 <span className={styles.importantBadge}>Penting</span>
               </div>
 
-              <div className={styles.starGrid} role="radiogroup" aria-label="Rating bintang">
+              <div
+                className={styles.starGrid}
+                role="radiogroup"
+                aria-label="Rating bintang"
+              >
                 {[1, 2, 3, 4, 5].map((star) => (
                   <button
                     key={star}
@@ -273,14 +347,17 @@ function TulisUlasanContent() {
                 </div>
               ) : (
                 <div className={styles.helperBox}>
-                  ⓘ Isi ulasan minimal 20 karakter untuk membantu kurasi pembaca lain.
+                  ⓘ Isi ulasan minimal 20 karakter untuk membantu kurasi pembaca
+                  lain.
                 </div>
               )}
             </div>
 
             <div>
               <div className={styles.sectionLabelRow}>
-                <span className={styles.sectionLabel}>Fasilitas yang Dinikmati</span>
+                <span className={styles.sectionLabel}>
+                  Fasilitas yang Dinikmati
+                </span>
                 <span className={styles.charCount}>Pilih semua yg ada</span>
               </div>
 
@@ -335,10 +412,21 @@ function TulisUlasanContent() {
             <span>Moderasi</span>
           </Link>
         )}
-        <Link href="/login" className={styles.bottomNavItem}>
-          <span>👤</span>
-          <span>Akun</span>
-        </Link>
+        {user ? (
+          <button
+            type="button"
+            onClick={handleLogout}
+            className={styles.bottomNavItem}
+          >
+            <span>👤</span>
+            <span>Keluar</span>
+          </button>
+        ) : (
+          <Link href="/login" className={styles.bottomNavItem}>
+            <span>👤</span>
+            <span>Akun</span>
+          </Link>
+        )}
       </nav>
     </div>
   );
@@ -346,7 +434,11 @@ function TulisUlasanContent() {
 
 export default function TulisUlasanPage() {
   return (
-    <Suspense fallback={<div style={{ padding: "24px" }}>Memuat formulir ulasan...</div>}>
+    <Suspense
+      fallback={
+        <div style={{ padding: "24px" }}>Memuat formulir ulasan...</div>
+      }
+    >
       <TulisUlasanContent />
     </Suspense>
   );

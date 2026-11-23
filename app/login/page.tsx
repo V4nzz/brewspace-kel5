@@ -50,7 +50,15 @@ function LoginContent() {
         return;
       }
 
-      const safeNext = nextUrl.startsWith("/") && !nextUrl.startsWith("//") ? nextUrl : "/";
+      const json = await res.json().catch(() => ({}));
+      const loggedInUser = json?.data ?? json?.user ?? null;
+
+      if (loggedInUser && typeof window !== "undefined") {
+        localStorage.setItem("brewspace_user", JSON.stringify(loggedInUser));
+      }
+
+      const safeNext =
+        nextUrl.startsWith("/") && !nextUrl.startsWith("//") ? nextUrl : "/";
       router.push(safeNext);
       router.refresh();
     } catch {
@@ -218,7 +226,9 @@ function LoginContent() {
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={<div style={{ padding: "24px" }}>Memuat halaman masuk...</div>}>
+    <Suspense
+      fallback={<div style={{ padding: "24px" }}>Memuat halaman masuk...</div>}
+    >
       <LoginContent />
     </Suspense>
   );

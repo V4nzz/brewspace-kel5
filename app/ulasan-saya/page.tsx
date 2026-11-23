@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import styles from "./page.module.css";
 
 interface UserSession {
@@ -69,27 +70,58 @@ const SAMPLE_MY_REVIEWS: MyReviewItem[] = [
 ];
 
 export default function UlasanSayaPage() {
+  const router = useRouter();
   const [user, setUser] = useState<UserSession | null>(null);
+  const [checkingAuth, setCheckingAuth] = useState(true);
   const [activeFilter, setActiveFilter] = useState<"all" | ReviewStatus>("all");
 
   useEffect(() => {
-    const fetchSession = async () => {
+    if (typeof window === "undefined") return;
+    const timer = setTimeout(() => {
       try {
-        const res = await fetch("/api/auth/me", { credentials: "include" });
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.user) setUser(data.user);
+        const raw = localStorage.getItem("brewspace_user");
+        if (!raw) {
+          router.replace("/login?next=/ulasan-saya");
+          return;
         }
+        setUser(JSON.parse(raw));
+        setCheckingAuth(false);
       } catch {
+        localStorage.removeItem("brewspace_user");
+        router.replace("/login?next=/ulasan-saya");
       }
-    };
-    fetchSession();
-  }, []);
+    }, 0);
+
+    return () => clearTimeout(timer);
+  }, [router]);
+
+  const handleLogout = async () => {
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "include",
+      });
+    } catch {
+    } finally {
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("brewspace_user");
+      }
+      setUser(null);
+      router.push("/login");
+      router.refresh();
+    }
+  };
 
   const counts = useMemo(() => {
-    const published = SAMPLE_MY_REVIEWS.filter((r) => r.status === "published").length;
-    const pending = SAMPLE_MY_REVIEWS.filter((r) => r.status === "pending").length;
-    const rejected = SAMPLE_MY_REVIEWS.filter((r) => r.status === "rejected").length;
+    const published = SAMPLE_MY_REVIEWS.filter(
+      (r) => r.status === "published"
+    ).length;
+    const pending = SAMPLE_MY_REVIEWS.filter(
+      (r) => r.status === "pending"
+    ).length;
+    const rejected = SAMPLE_MY_REVIEWS.filter(
+      (r) => r.status === "rejected"
+    ).length;
     return {
       total: SAMPLE_MY_REVIEWS.length,
       published,
@@ -105,12 +137,33 @@ export default function UlasanSayaPage() {
 
   const formatTwoDigits = (n: number) => String(n).padStart(2, "0");
 
+  if (checkingAuth) {
+    return (
+      <div
+        className={styles.page}
+        style={{ display: "grid", placeItems: "center", padding: "24px" }}
+      >
+        <div
+          className="zine-card"
+          style={{ padding: "24px 32px", textAlign: "center" }}
+        >
+          <p style={{ fontWeight: 800 }}>Memeriksa sesi...</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className={styles.page}>
       <header className={styles.header}>
         <div className={styles.headerInner}>
           <Link href="/" className={styles.brand}>
-                <Image src="/logobs.png" alt="Logo BrewSpace" width={40} height={40} />
+            <Image
+              src="/logobs.png"
+              alt="Logo BrewSpace"
+              width={40}
+              height={40}
+            />
             <div>
               <div className={styles.brandName}>BrewSpace</div>
               <div className={styles.brandSub}>Jelajahi</div>
@@ -131,21 +184,33 @@ export default function UlasanSayaPage() {
             )}
           </nav>
 
-          {user ? (
-            <span className={styles.avatarBadge} title={user.name}>
-              {user.name.charAt(0).toUpperCase()}
-            </span>
-          ) : (
-            <Link href="/login" className="zine-sticker">
-              Masuk
-            </Link>
-          )}
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            {user ? (
+              <>
+                <span className={styles.avatarBadge} title={user.name}>
+                  {user.name.charAt(0).toUpperCase()}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="zine-sticker"
+                  style={{ cursor: "pointer" }}
+                >
+                  Keluar
+                </button>
+              </>
+            ) : (
+              <Link href="/login" className="zine-sticker">
+                Masuk
+              </Link>
+            )}
+          </div>
         </div>
       </header>
 
       <main className={styles.main}>
         <section>
-          <span className={styles.kickerTag}> Dokumen Kurasi Kopi</span>
+          <span className={styles.kickerTag}>Dokumen Kurasi Kopi</span>
           <h1 className={styles.pageTitle}>Arsip Ulasan Saya</h1>
           <p className={styles.pageDesc}>
             Daftar ulasan independen yang pernah kamu kirimkan untuk komunitas
@@ -153,10 +218,15 @@ export default function UlasanSayaPage() {
           </p>
         </section>
 
-        <section className={styles.statsGrid} aria-label="Ringkasan status ulasan">
+        <section
+          className={styles.statsGrid}
+          aria-label="Ringkasan status ulasan"
+        >
           <div className={styles.statCard}>
             <span className={styles.statTop}>Total</span>
-            <span className={styles.statNum}>{formatTwoDigits(counts.total)}</span>
+            <span className={styles.statNum}>
+              {formatTwoDigits(counts.total)}
+            </span>
             <span className={styles.statSub}>Ulasan</span>
           </div>
           <div className={styles.statCard}>
@@ -175,7 +245,11 @@ export default function UlasanSayaPage() {
           </div>
         </section>
 
-        <div className={styles.filterRow} role="tablist" aria-label="Filter status ulasan">
+        <div
+          className={styles.filterRow}
+          role="tablist"
+          aria-label="Filter status ulasan"
+        >
           <button
             type="button"
             role="tab"
@@ -237,25 +311,36 @@ export default function UlasanSayaPage() {
         ) : (
           <section className={styles.reviewList}>
             {filteredReviews.map((item) => (
-              <article key={item.id} className={`zine-card ${styles.reviewCard}`}>
+              <article
+                key={item.id}
+                className={`zine-card ${styles.reviewCard}`}
+              >
                 <div className={styles.cardTop}>
                   <div>
-                    <div className={styles.locationText}>📍 {item.location}</div>
+                    <div className={styles.locationText}>
+                      📍 {item.location}
+                    </div>
                     <h2 className={styles.cafeName}>{item.cafeName}</h2>
                   </div>
 
                   {item.status === "pending" && (
-                    <span className={`${styles.statusBadge} ${styles.statusPending}`}>
+                    <span
+                      className={`${styles.statusBadge} ${styles.statusPending}`}
+                    >
                       Menunggu moderasi
                     </span>
                   )}
                   {item.status === "published" && (
-                    <span className={`${styles.statusBadge} ${styles.statusPublished}`}>
+                    <span
+                      className={`${styles.statusBadge} ${styles.statusPublished}`}
+                    >
                       Dipublikasikan
                     </span>
                   )}
                   {item.status === "rejected" && (
-                    <span className={`${styles.statusBadge} ${styles.statusRejected}`}>
+                    <span
+                      className={`${styles.statusBadge} ${styles.statusRejected}`}
+                    >
                       Ditolak
                     </span>
                   )}
@@ -302,8 +387,11 @@ export default function UlasanSayaPage() {
                     </div>
                     <div className={styles.cardFooter}>
                       <span>👁 {item.readersCount ?? 0} Pembaca</span>
-                      <Link href={`/kafe/${item.cafeId}`} className={styles.publicLink}>
-                        Lihat di Lembar Zine Publik →
+                      <Link
+                        href={`/kafe/${item.cafeId}`}
+                        className={styles.publicLink}
+                      >
+                        Lihat di Halaman Kafe →
                       </Link>
                     </div>
                   </>
@@ -349,7 +437,7 @@ export default function UlasanSayaPage() {
           <h2 className={styles.ctaTitle}>Punya Tempat Ngopi Rahasia?</h2>
           <p className={styles.ctaDesc}>
             Belum pernah menulis ulasan baru minggu ini? Bagikan rekomendasi
-            kafe favoritmu kepada jejaring pembaca zine!
+            kafe favoritmu kepada komunitas penikmat kopi!
           </p>
           <Link href="/" className={styles.ctaBtn}>
             Jelajahi Kafe Sekarang →
@@ -379,10 +467,21 @@ export default function UlasanSayaPage() {
             <span>Moderasi</span>
           </Link>
         )}
-        <Link href="/login" className={styles.bottomNavItem}>
-          <span>👤</span>
-          <span>Akun</span>
-        </Link>
+        {user ? (
+          <button
+            type="button"
+            onClick={handleLogout}
+            className={styles.bottomNavItem}
+          >
+            <span>👤</span>
+            <span>Keluar</span>
+          </button>
+        ) : (
+          <Link href="/login" className={styles.bottomNavItem}>
+            <span>👤</span>
+            <span>Akun</span>
+          </Link>
+        )}
       </nav>
     </div>
   );

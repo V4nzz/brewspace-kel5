@@ -76,26 +76,36 @@ export default function JelajahiKafePage() {
   const [showFiltersMobile, setShowFiltersMobile] = useState(true);
 
   useEffect(() => {
-    const fetchSession = async () => {
+    if (typeof window === "undefined") return;
+    const timer = setTimeout(() => {
       try {
-        const res = await fetch("/api/auth/me", { credentials: "include" });
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.user) setUser(data.user);
+        const raw = localStorage.getItem("brewspace_user");
+        if (raw) {
+          setUser(JSON.parse(raw));
         }
       } catch {
+        localStorage.removeItem("brewspace_user");
       }
-    };
-    fetchSession();
+    }, 0);
+
+    return () => clearTimeout(timer);
   }, []);
 
   const handleLogout = async () => {
     try {
-      await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
-      setUser(null);
-      router.refresh();
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "include",
+      });
     } catch {
+      // Tetap lanjut bersihkan sesi lokal jika request gagal
+    } finally {
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("brewspace_user");
+      }
       setUser(null);
+      router.push("/login");
+      router.refresh();
     }
   };
 
@@ -132,7 +142,12 @@ export default function JelajahiKafePage() {
       <header className={styles.header}>
         <div className={styles.headerInner}>
           <Link href="/" className={styles.brand}>
-                <Image src="/logobs.png" alt="Logo BrewSpace" width={40} height={40} />
+            <Image
+              src="/logobs.png"
+              alt="Logo BrewSpace"
+              width={40}
+              height={40}
+            />
             <div>
               <div className={styles.brandName}>BrewSpace</div>
               <div className={styles.brandSub}>Jelajahi</div>

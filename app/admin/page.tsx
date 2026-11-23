@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import styles from "./page.module.css";
 
 interface UserSession {
@@ -90,6 +91,10 @@ const INITIAL_REVIEWS: ModerationReview[] = [
 ];
 
 export default function ModerasiAdminPage() {
+  const router = useRouter();
+  const [authStatus, setAuthStatus] = useState<
+    "loading" | "authorized" | "forbidden"
+  >("loading");
   const [user, setUser] = useState<UserSession | null>(null);
   const [reviews, setReviews] = useState<ModerationReview[]>(INITIAL_REVIEWS);
   const [activeTab, setActiveTab] = useState<ModerationStatus>("pending");
@@ -99,18 +104,62 @@ export default function ModerasiAdminPage() {
   const [rejectError, setRejectError] = useState("");
 
   useEffect(() => {
-    const fetchSession = async () => {
+    const checkAdminAccess = async () => {
       try {
-        const res = await fetch("/api/auth/me", { credentials: "include" });
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.user) setUser(data.user);
+        const res = await fetch("/api/admin", { credentials: "include" });
+        if (res.status === 401) {
+          if (typeof window !== "undefined") {
+            localStorage.removeItem("brewspace_user");
+          }
+          router.replace("/login?next=/admin");
+          return;
         }
+
+        const json = await res.json().catch(() => ({}));
+
+        if (res.status === 403 || !res.ok) {
+          if (typeof window !== "undefined") {
+            try {
+              const raw = localStorage.getItem("brewspace_user");
+              if (raw) setUser(JSON.parse(raw));
+            } catch {
+            }
+          }
+          setAuthStatus("forbidden");
+          return;
+        }
+
+        if (json?.data) {
+          setUser(json.data);
+          if (typeof window !== "undefined") {
+            localStorage.setItem("brewspace_user", JSON.stringify(json.data));
+          }
+        }
+        setAuthStatus("authorized");
       } catch {
+        router.replace("/login?next=/admin");
       }
     };
-    fetchSession();
-  }, []);
+
+    checkAdminAccess();
+  }, [router]);
+
+  const handleLogout = async () => {
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "include",
+      });
+    } catch {
+    } finally {
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("brewspace_user");
+      }
+      setUser(null);
+      router.push("/login");
+      router.refresh();
+    }
+  };
 
   const counts = useMemo(() => {
     return {
@@ -193,12 +242,79 @@ export default function ModerasiAdminPage() {
           .findIndex((r) => r.id === selectedReview.id) + 1
       : 1;
 
+  if (authStatus === "loading") {
+    return (
+      <div
+        className={styles.page}
+        style={{ display: "grid", placeItems: "center", padding: "24px" }}
+      >
+        <div
+          className="zine-card"
+          style={{ padding: "24px 32px", textAlign: "center" }}
+        >
+          <p style={{ fontWeight: 800 }}>Memeriksa akses admin...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (authStatus === "forbidden") {
+    return (
+      <div
+        className={styles.page}
+        style={{ display: "grid", placeItems: "center", padding: "24px" }}
+      >
+        <div
+          className="zine-card"
+          style={{
+            maxWidth: "460px",
+            width: "100%",
+            padding: "28px 24px",
+            textAlign: "center",
+            display: "flex",
+            flexDirection: "column",
+            gap: "12px",
+            alignItems: "center",
+          }}
+        >
+          <span className={styles.kickerTag}>403 // Akses Ditolak</span>
+          <h1 style={{ fontSize: "2rem", lineHeight: 1 }}>Khusus Admin</h1>
+          <p style={{ fontSize: "0.9rem", color: "#4B5563", lineHeight: 1.5 }}>
+            Akun <strong>{user?.name || "Anda"}</strong> tidak memiliki izin
+            untuk mengakses panel moderasi ulasan.
+          </p>
+          <Link
+            href="/"
+            style={{
+              marginTop: "8px",
+              background: "var(--cobalt-blue)",
+              color: "#FFFFFF",
+              border: "2px solid var(--ink-black)",
+              boxShadow: "var(--shadow-hard-sm)",
+              padding: "10px 18px",
+              fontWeight: 800,
+              textTransform: "uppercase",
+              fontSize: "0.85rem",
+            }}
+          >
+            ← Kembali ke Katalog
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className={styles.page}>
       <header className={styles.header}>
         <div className={styles.headerInner}>
           <Link href="/" className={styles.brand}>
-                <Image src="/logobs.png" alt="Logo BrewSpace" width={40} height={40} />
+            <Image
+              src="/logobs.png"
+              alt="Logo BrewSpace"
+              width={40}
+              height={40}
+            />
             <div>
               <div className={styles.brandName}>BrewSpace</div>
               <div className={styles.brandSub}>Jelajahi</div>
@@ -215,19 +331,25 @@ export default function ModerasiAdminPage() {
             <span className={styles.avatarBadge} title={user?.name || "Admin"}>
               {user ? user.name.charAt(0).toUpperCase() : "AD"}
             </span>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="zine-sticker"
+              style={{ cursor: "pointer" }}
+            >
+              Keluar
+            </button>
           </div>
         </div>
       </header>
 
       <main className={styles.main}>
         <section>
-          <span className={styles.kickerTag}>
-            🛡 Panel Admin // BrewSpace
-          </span>
+          <span className={styles.kickerTag}>🛡 Panel Admin // BrewSpace</span>
           <h1 className={styles.pageTitle}>Moderasi Ulasan Kafe</h1>
           <p className={styles.pageDesc}>
-            Hanya ulasan yang disetujui admin yang akan tampil di halaman
-            publik dan dihitung ke dalam skor rating kafe.
+            Hanya ulasan yang disetujui admin yang akan tampil di halaman publik
+            dan dihitung ke dalam skor rating kafe.
           </p>
         </section>
 
@@ -291,7 +413,8 @@ export default function ModerasiAdminPage() {
                   />
                   {selectedReview.status === "pending" && (
                     <span className={styles.queueSticker}>
-                      Antrean #0{currentPendingIndex} dari 0{Math.max(counts.pending, 1)}
+                      Antrean #0{currentPendingIndex} dari 0
+                      {Math.max(counts.pending, 1)}
                     </span>
                   )}
                   <span className={styles.cafePickBadge}>
@@ -342,25 +465,34 @@ export default function ModerasiAdminPage() {
                   <div className={styles.quoteHeading}>
                     ❝ Kutipan Ulasan Kontributor
                   </div>
-                  <p className={styles.quoteBody}>“{selectedReview.quoteText}”</p>
+                  <p className={styles.quoteBody}>
+                    “{selectedReview.quoteText}”
+                  </p>
                 </div>
 
                 {selectedReview.rejectionReason && (
-                  <div className={`${styles.decisionBanner} ${styles.decisionRejected}`}>
+                  <div
+                    className={`${styles.decisionBanner} ${styles.decisionRejected}`}
+                  >
                     Alasan Penolakan: {selectedReview.rejectionReason}
                   </div>
                 )}
 
                 {selectedReview.status === "published" && (
-                  <div className={`${styles.decisionBanner} ${styles.decisionPublished}`}>
-                    ✓ Ulasan ini sudah dipublikasikan ke halaman publik dan masuk
-                    perhitungan rating kafe.
+                  <div
+                    className={`${styles.decisionBanner} ${styles.decisionPublished}`}
+                  >
+                    ✓ Ulasan ini sudah dipublikasikan ke halaman publik dan
+                    masuk perhitungan rating kafe.
                   </div>
                 )}
 
                 {rejectingId === selectedReview.id && (
                   <div className={styles.rejectFormBox}>
-                    <label htmlFor="rejectReasonInput" className={styles.rejectLabel}>
+                    <label
+                      htmlFor="rejectReasonInput"
+                      className={styles.rejectLabel}
+                    >
                       Alasan Penolakan (Wajib Diisi):
                     </label>
                     <textarea
@@ -458,7 +590,9 @@ export default function ModerasiAdminPage() {
                       setRejectError("");
                     }}
                     className={`${styles.queueItem} ${
-                      selectedReview?.id === item.id ? styles.queueItemActive : ""
+                      selectedReview?.id === item.id
+                        ? styles.queueItemActive
+                        : ""
                     }`}
                   >
                     <div className={styles.queueItemLeft}>
@@ -483,15 +617,17 @@ export default function ModerasiAdminPage() {
                         <div className={styles.queueAuthorLine}>
                           oleh {item.author} •{" "}
                           {"★".repeat(Math.round(item.rating))}
-                          {"☆".repeat(5 - Math.round(item.rating))}{" "}
-                          ({item.rating.toFixed(1)})
+                          {"☆".repeat(5 - Math.round(item.rating))} (
+                          {item.rating.toFixed(1)})
                         </div>
                       </div>
                     </div>
 
                     <div className={styles.queueRight}>
                       <span
-                        className={idx === 0 ? styles.reviewPill : styles.queuedPill}
+                        className={
+                          idx === 0 ? styles.reviewPill : styles.queuedPill
+                        }
                       >
                         {idx === 0 ? "Tinjau" : "Antri"}
                       </span>
@@ -530,10 +666,14 @@ export default function ModerasiAdminPage() {
           <span>🛡</span>
           <span>Moderasi</span>
         </Link>
-        <Link href="/login" className={styles.bottomNavItem}>
+        <button
+          type="button"
+          onClick={handleLogout}
+          className={styles.bottomNavItem}
+        >
           <span>👤</span>
-          <span>Akun</span>
-        </Link>
+          <span>Keluar</span>
+        </button>
       </nav>
     </div>
   );
