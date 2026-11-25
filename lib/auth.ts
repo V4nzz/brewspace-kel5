@@ -1,6 +1,7 @@
 import 'server-only';
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 import { cookies } from 'next/headers';
+import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 
 export const SESSION_COOKIE_NAME = 'brewspace_session';
@@ -96,5 +97,85 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     isActive: row.is_active,
     sessionId: String(row.session_id),
   };
+}
+
+/**
+ * Standard JSON error helper for API routes.
+ */
+export function apiError(status: number, code: string, message: string) {
+  return NextResponse.json({ error: { code, message } }, { status });
+}
+
+/**
+ * Basic CSRF / Same-Origin check for state-changing requests.
+ * Rejects cross-site browser requests whose Origin/Referer/Sec-Fetch-Site mismatch Host.
+ */
+export function verifySameOrigin(req: NextRequest): NextResponse | null {
+  const secFetchSite = req.headers.get('sec-fetch-site');
+  if (secFetchSite === 'cross-site') {
+    return apiError(403, 'CSRF_FORBIDDEN', 'Permintaan lintas situs ditolak');
+  }
+
+  const host = req.headers.get('x-forwarded-host') || req.headers.get('host');
+  if (!host) {
+    return null;
+  }
+
+  const origin = req.headers.get('origin');
+  if (origin) {
+    try {
+      if (new URL(origin).host !== host) {
+        return apiError(403, 'CSRF_FORBIDDEN', 'Origin tidak valid');
+      }
+    } catch {
+      return apiError(403, 'CSRF_FORBIDDEN', 'Origin tidak valid');
+    }
+  } else {
+    const referer = req.headers.get('referer');
+    if (referer) {
+      try {
+        if (new URL(referer).host !== host) {
+          return apiError(403, 'CSRF_FORBIDDEN', 'Referer tidak valid');
+        }
+      } catch {
+        return apiError(403, 'CSRF_FORBIDDEN', 'Referer tidak valid');
+      }
+    }
+  }
+
+  return null;
+}
+
+type AuthResult =
+  | { user: SessionUser; response?: never }
+  | { user?: never; response: NextResponse };
+
+/**
+ * Enforces an authenticated session on server-side routes (deny by default).
+ */
+export async function requireAuth(): Promise<AuthResult> {
+  const user = await getSessionUser();
+  if (!user) {
+    return {
+      response: apiError(401, 'UNAUTHORIZED', 'Unauthorized: Silakan login terlebih dahulu'),
+    };
+  }
+  return { user };
+}
+
+/**
+ * Enforces an authenticated Admin session on server-side routes.
+ */
+export async function requireAdmin(): Promise<AuthResult> {
+  const auth = await requireAuth();
+  if (auth.response) {
+    return auth;
+  }
+  if (auth.user.role !== 'admin') {
+    return {
+      response: apiError(403, 'FORBIDDEN', 'Forbidden: Akses hanya untuk Admin'),
+    };
+  }
+  return auth;
 }
 

@@ -1,0 +1,63 @@
+========================================================================
+LAPORAN HASIL STATIC APPLICATION SECURITY TESTING (SAST) - MINGGU 3
+========================================================================
+Proyek          : BrewSpace (Kelompok 5 - Keamanan Perangkat Lunak)
+Tanggal Uji     : 26 November 2026
+Alat SAST       : SonarQube for IDE (VS Code Extension)
+Bukti Visual    : docs/evidence/sonarqube-m3.png
+Cakupan File    : app/api/auth/*, app/api/*, lib/*
+
+RINGKASAN TEMUAN
+- Total Peringatan Terdeteksi : 5
+- Valid (Perlu Perbaikan)     : 5
+- False Positive              : 0
+- Diterima (Accepted Risk)    : 0
+
+------------------------------------------------------------------------
+DETAIL TEMUAN & VERIFIKASI MANUAL
+------------------------------------------------------------------------
+
+[SAST-01] Potensi ReDoS (Super-Linear Regex Backtracking)
+- File & Posisi : app/api/auth/register/route.ts [Ln 6, Col 21]
+- Rule ID       : sonarqube(typescript:S8786)
+- Pesan Alat    : Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.
+- Pemetaan CWE  : CWE-1333 (Inefficient Regular Expression Complexity)
+- Keparahan     : Sedang (Berpotensi menyebabkan CPU spike / Denial of Service saat registrasi)
+- Verifikasi    : VALID
+- Tindak Lanjut : Menyederhanakan pola regex validasi (memecah pengecekan syarat karakter menjadi beberapa regex terpisah yang linear) dan membatasi panjang maksimal input sebelum dicocokkan dengan regex.
+
+[SAST-02] Sintaks Character Class Regex Tidak Ringkas
+- File & Posisi : app/api/auth/register/route.ts [Ln 5, Col 26]
+- Rule ID       : sonarqube(typescript:S6353)
+- Pesan Alat    : Use concise character class syntax "\w" instead of '[a-zA-Z0-9_]'.
+- Pemetaan CWE  : - (Code Quality / Maintainability)
+- Keparahan     : Rendah
+- Verifikasi    : VALID
+- Tindak Lanjut : Mengganti `[a-zA-Z0-9_]` menjadi `\w` agar pola validasi username lebih ringkas dan mudah diaudit.
+
+[SAST-03] Komentar TODO Belum Diselesaikan pada Endpoint Logout
+- File & Posisi : app/api/auth/logout/route.ts [Ln 50, Col 8]
+- Rule ID       : sonarqube(typescript:S1135)
+- Pesan Alat    : Complete the task associated to this "TODO" comment.
+- Pemetaan CWE  : CWE-546 (Suspicious Comment)
+- Keparahan     : Rendah
+- Verifikasi    : VALID
+- Tindak Lanjut : Menyelesaikan tugas pada komentar TODO (integrasi pencatatan audit log event LOGOUT) dan menghapus komentar TODO sebelum rilis.
+
+[SAST-04] Variabel "sessionRow" Dideklarasikan Namun Tidak Digunakan
+- File & Posisi : app/api/auth/logout/route.ts [Ln 48, Col 11]
+- Rule ID       : sonarqube(typescript:S1854)
+- Pesan Alat    : The value assigned to "sessionRow" is never read. Use it or remove this assignment.
+- Pemetaan CWE  : CWE-563 (Assignment to Variable without Use)
+- Keparahan     : Rendah
+- Verifikasi    : VALID
+- Tindak Lanjut : Menggunakan `sessionRow.user_id` untuk mencatat log aktivitas logout ke tabel `auth_app.audit_logs` (berkaitan dengan SAST-03) atau menghapus variabel jika tidak diperlukan.
+
+[SAST-05] Impor Modul Bawaan Node.js Tanpa Prefix "node:"
+- File & Posisi : lib/auth.ts [Ln 2, Col 20]
+- Rule ID       : sonarqube(typescript:S7772)
+- Pesan Alat    : Prefer `node:crypto` over `crypto`.
+- Pemetaan CWE  : - (Security Best Practice / Pencegahan Module Shadowing)
+- Keparahan     : Rendah
+- Verifikasi    : VALID
+- Tindak Lanjut : Mengubah impor menjadi `import crypto from 'node:crypto'` agar modul kriptografi bawaan Node.js dimuat secara eksplisit.

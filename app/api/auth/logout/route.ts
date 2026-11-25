@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
     const result = await query(
       `DELETE FROM auth_app.sessions 
        WHERE token_hash = $1 
-       RETURNING id, user_id;`,
+       RETURNING id;`,
       [tokenHash]
     );
 
@@ -44,12 +44,6 @@ export async function POST(req: NextRequest) {
       response.cookies.delete(SESSION_COOKIE_NAME);
       return response;
     }
-
-    const sessionRow = result.rows[0];
-
-    // TODO: [Audit Log Integration Point]
-    // In the next phase, insert an audit trail record into public.audit_logs here:
-    // { user_id: sessionRow.user_id, action: 'LOGOUT', target_type: 'AUTH', target_id: sessionRow.id }
 
     // 3. Return 204 No Content and clear session cookie
     const response = new NextResponse(null, { status: 204 });
