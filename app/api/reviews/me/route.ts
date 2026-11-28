@@ -16,6 +16,7 @@ export async function GET() {
         c.image,
         r.rating,
         r.text,
+        r.facilities,
         r.status,
         r.rejection_reason,
         r.created_at
@@ -39,6 +40,7 @@ export async function GET() {
       }),
       status: row.status,
       text: row.text,
+      facilities: Array.isArray(row.facilities) ? row.facilities : [],
       image: row.image || '/cafe.jpg',
       ...(row.rejection_reason ? { rejectionReason: row.rejection_reason } : {}),
     }));

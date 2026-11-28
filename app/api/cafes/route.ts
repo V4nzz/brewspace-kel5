@@ -1,8 +1,34 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { apiError } from '@/lib/auth';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+    const qParam = req.nextUrl.searchParams.get('q')?.trim().slice(0, 100) || '';
+    const facilityParam =
+      req.nextUrl.searchParams.get('facility')?.trim().slice(0, 50) || '';
+
+    const conditions: string[] = [];
+    const params: unknown[] = [];
+
+    if (qParam) {
+      params.push(`%${qParam}%`);
+      const idx = params.length;
+      conditions.push(
+        `(c.name ILIKE $${idx} OR c.area ILIKE $${idx} OR c.address ILIKE $${idx})`
+      );
+    }
+
+    if (facilityParam && facilityParam.toLowerCase() !== 'semua') {
+      params.push(facilityParam);
+      const idx = params.length;
+      conditions.push(
+        `EXISTS (SELECT 1 FROM unnest(c.facilities) AS f WHERE LOWER(f) = LOWER($${idx}))`
+      );
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
     const result = await query(
       `SELECT
         c.id,
@@ -29,8 +55,10 @@ export async function GET() {
         ) AS quote
       FROM public.cafes c
       LEFT JOIN public.reviews r ON r.cafe_id = c.id
+      ${whereClause}
       GROUP BY c.id
-      ORDER BY c.featured DESC, c.created_at ASC;`
+      ORDER BY c.featured DESC, c.created_at ASC;`,
+      params
     );
 
     const data = result.rows.map((row) => ({
@@ -50,9 +78,6 @@ export async function GET() {
     return NextResponse.json({ data }, { status: 200 });
   } catch (error) {
     console.error('[Cafes GET Error]:', error);
-    return NextResponse.json(
-      { error: { code: 'INTERNAL_SERVER_ERROR', message: 'Gagal memuat daftar kafe' } },
-      { status: 500 }
-    );
+    return apiError(500, 'INTERNAL_SERVER_ERROR', 'Gagal memuat daftar kafe');
   }
 }

@@ -171,7 +171,9 @@ export async function POST(req: NextRequest) {
     const rawToken = generateSessionToken();
     const tokenHash = hashSessionToken(rawToken);
 
-    // Insert session into auth_app.sessions (30 minutes initial inactivity limit)
+    // Clean up expired sessions opportunistically and insert new session
+    await query(`DELETE FROM auth_app.sessions WHERE expires_at <= NOW();`);
+
     await query(
       `INSERT INTO auth_app.sessions (user_id, token_hash, ip_address, user_agent, expires_at)
        VALUES ($1, $2, $3, $4, NOW() + make_interval(mins => $5));`,

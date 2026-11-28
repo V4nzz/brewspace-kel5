@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcrypt';
 import { query } from '@/lib/db';
 import { verifySameOrigin } from '@/lib/auth';
+import { recordAuditLog } from '@/lib/audit';
 import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
 
 const USERNAME_REGEX = /^\w{3,50}$/;
@@ -130,6 +131,16 @@ export async function POST(req: NextRequest) {
     ]);
 
     const createdUser = result.rows[0];
+
+    await recordAuditLog({
+      userId: createdUser.id,
+      identifier: createdUser.username,
+      action: 'REGISTER',
+      ipAddress: getClientIp(req),
+      userAgent: req.headers.get('user-agent') || null,
+      targetType: 'USER',
+      targetId: String(createdUser.id),
+    });
 
     // 4. Return 201 Created without sensitive fields (no password or hash)
     return NextResponse.json(

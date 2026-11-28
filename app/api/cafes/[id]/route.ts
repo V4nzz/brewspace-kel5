@@ -14,7 +14,24 @@ export async function GET(
     }
 
     const cafeResult = await query(
-      `SELECT id, name, area, address, open_until, image, facilities, featured
+      `SELECT
+         id,
+         name,
+         area,
+         address,
+         open_until,
+         image,
+         facilities,
+         featured,
+         area_badge,
+         subtitle,
+         hours,
+         price_range,
+         crowd_status,
+         editorial_quote_text,
+         editorial_quote_author,
+         highlight_facility,
+         maps_query
        FROM public.cafes
        WHERE id = $1
        LIMIT 1;`,
@@ -36,25 +53,50 @@ export async function GET(
       [cafeId]
     );
 
-    const reviews = reviewsResult.rows.map((r) => ({
-      id: String(r.id),
-      initials: String(r.name || 'U')
-        .split(' ')
-        .map((p: string) => p[0])
-        .join('')
-        .slice(0, 2)
-        .toUpperCase(),
-      author: r.name,
-      handle: `@${r.username}`,
-      date: new Date(r.created_at).toLocaleDateString('id-ID', {
-        day: '2-digit',
-        month: 'long',
-        year: 'numeric',
-      }),
-      rating: Number(r.rating),
-      text: r.text,
-      tags: Array.isArray(r.facilities) ? r.facilities : [],
-    }));
+    const reviews = reviewsResult.rows.map((r) => {
+      const tags = Array.isArray(r.facilities) ? r.facilities : [];
+      return {
+        id: String(r.id),
+        initials: String(r.name || 'U')
+          .split(' ')
+          .filter(Boolean)
+          .map((p: string) => p[0])
+          .join('')
+          .slice(0, 2)
+          .toUpperCase(),
+        author: r.name,
+        handle: `@${r.username}`,
+        date: new Date(r.created_at).toLocaleDateString('id-ID', {
+          day: '2-digit',
+          month: 'long',
+          year: 'numeric',
+        }),
+        rating: Number(r.rating),
+        text: r.text,
+        tags,
+      };
+    });
+
+    const reviewCount = reviews.length;
+    const rating =
+      reviewCount > 0
+        ? Number(
+            (reviews.reduce((sum, item) => sum + item.rating, 0) / reviewCount).toFixed(1)
+          )
+        : 0;
+    const positiveCount = reviews.filter((item) => item.rating >= 4).length;
+    const recommendPct =
+      reviewCount > 0
+        ? `${Math.round((positiveCount / reviewCount) * 100)}% Rekomendasi`
+        : 'Belum ada ulasan';
+
+    const facilities = Array.isArray(cafe.facilities) ? cafe.facilities : [];
+    const editorialQuote = cafe.editorial_quote_text
+      ? {
+          text: cafe.editorial_quote_text,
+          author: cafe.editorial_quote_author || 'REDAKSI BREWSPACE',
+        }
+      : null;
 
     return NextResponse.json(
       {
@@ -62,10 +104,23 @@ export async function GET(
           id: cafe.id,
           name: cafe.name,
           area: cafe.area,
+          areaBadge: cafe.area_badge || `${cafe.area} • Kafe Lokal`,
+          subtitle: cafe.subtitle || `${cafe.area}, Bandar Lampung`,
           address: cafe.address,
           openUntil: cafe.open_until,
+          hours: cafe.hours || `Setiap Hari (08:00 – ${cafe.open_until})`,
+          priceRange: cafe.price_range || 'Rp18.000 – Rp40.000 / porsi',
+          crowdStatus: cafe.crowd_status || 'Cukup Ramai',
+          recommendPct,
+          rating,
+          reviewCount,
           image: cafe.image,
-          facilities: Array.isArray(cafe.facilities) ? cafe.facilities : [],
+          facilities,
+          highlightFacility: cafe.highlight_facility || facilities[0] || '',
+          editorialQuote,
+          mapsQuery:
+            cafe.maps_query ||
+            encodeURIComponent(`${cafe.name} ${cafe.area} Bandar Lampung`),
           featured: Boolean(cafe.featured),
           reviews,
         },

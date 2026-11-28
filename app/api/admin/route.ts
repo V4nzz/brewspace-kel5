@@ -1,29 +1,12 @@
-
 import { NextResponse } from 'next/server';
-import { getSessionUser } from '@/lib/auth';
+import { apiError, requireAdmin } from '@/lib/auth';
 
 export async function GET() {
   try {
-    // 1. Periksa sesi pengguna
-    const user = await getSessionUser();
+    const auth = await requireAdmin();
+    if (auth.response) return auth.response;
 
-    // 2. Jika belum login
-    if (!user) {
-      return NextResponse.json(
-        { message: 'Unauthorized: Silakan login terlebih dahulu' },
-        { status: 401 }
-      );
-    }
-
-    // 3. Jika bukan Admin
-    if (user.role !== 'admin') {
-      return NextResponse.json(
-        { message: 'Forbidden: Akses hanya untuk Admin' },
-        { status: 403 }
-      );
-    }
-
-    // 4. Jika Admin berhasil mengakses
+    const { user } = auth;
     return NextResponse.json(
       {
         message: 'Akses Admin berhasil',
@@ -38,10 +21,6 @@ export async function GET() {
     );
   } catch (error) {
     console.error('[Admin API Error]:', error);
-
-    return NextResponse.json(
-      { message: 'Internal Server Error' },
-      { status: 500 }
-    );
+    return apiError(500, 'INTERNAL_SERVER_ERROR', 'Internal Server Error');
   }
 }
