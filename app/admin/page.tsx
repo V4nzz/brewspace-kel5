@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import styles from "./page.module.css";
 
 interface UserSession {
-  id: number;
+  id: string;
   name: string;
   role: "user" | "admin";
 }
@@ -32,63 +32,6 @@ interface ModerationReview {
   status: ModerationStatus;
   rejectionReason?: string;
 }
-
-const INITIAL_REVIEWS: ModerationReview[] = [
-  {
-    id: "mod-1",
-    cafeName: "Kedai Sela",
-    areaLabel: "Kedai Sela, Sukarame",
-    pickBadge: "Kafe Pilihan #12",
-    image: "/cafe.jpg",
-    initials: "DP",
-    author: "Dian Pratiwi",
-    handle: "@dianprat",
-    submittedAt: "14 Mei 2024, 14:20 WIB",
-    shortDate: "14 Mei",
-    rating: 5.0,
-    verifiedNote: "Akun terverifikasi sejak Feb 2024 • Bebas kata kunci terlarang",
-    facilities: ["Wi-Fi (85 Mbps)", "Banyak stopkontak", "Ruang AC dingin"],
-    quoteText:
-      "Kalau mau nugas, pilih meja dekat jendela. Suasananya tenang, playlist-nya asik, dan kopinya nendang! Stopkontak ada di bawah setiap meja kayu.",
-    status: "pending",
-  },
-  {
-    id: "mod-2",
-    cafeName: "Ruang Seduh",
-    areaLabel: "Ruang Seduh, Way Halim",
-    pickBadge: "Kafe Pilihan #08",
-    image: "/cafe.jpg",
-    initials: "BT",
-    author: "Bagus Triadi",
-    handle: "@bagustri",
-    submittedAt: "13 Mei 2024, 19:05 WIB",
-    shortDate: "13 Mei",
-    rating: 4.2,
-    verifiedNote: "Akun terverifikasi sejak Jan 2024 • Bebas kata kunci terlarang",
-    facilities: ["Manual brew", "Area tenang", "Wi-Fi"],
-    quoteText:
-      "Cold brew dan pour over V60-nya salah satu yang terbaik di Lampung. Barista sangat ramah diajak ngobrol soal beans.",
-    status: "pending",
-  },
-  {
-    id: "mod-3",
-    cafeName: "Kopi Tepi Jalan",
-    areaLabel: "Kopi Tepi Jalan, Sukarame",
-    pickBadge: "Kafe Pilihan #05",
-    image: "/cafe.jpg",
-    initials: "SN",
-    author: "Siti Nurhaliza",
-    handle: "@sitinur",
-    submittedAt: "13 Mei 2024, 11:40 WIB",
-    shortDate: "13 Mei",
-    rating: 5.0,
-    verifiedNote: "Akun terverifikasi sejak Mar 2024 • Bebas kata kunci terlarang",
-    facilities: ["Parkir luas", "Area outdoor", "Banyak stopkontak"],
-    quoteText:
-      "Tempat nongkrong sore yang santai banget, harga bersahabat buat mahasiswa, dan kopinya konsisten.",
-    status: "pending",
-  },
-];
 
 export default function ModerasiAdminPage() {
   const router = useRouter();
@@ -170,13 +113,6 @@ export default function ModerasiAdminPage() {
 
         if (res.status === 403) {
           setAuthStatus("forbidden");
-          return;
-        }
-
-        if (res.status === 404) {
-          setReviews(INITIAL_REVIEWS);
-          setSelectedId(INITIAL_REVIEWS[0]?.id ?? "");
-          setReviewsError(null);
           return;
         }
 
@@ -315,7 +251,7 @@ export default function ModerasiAdminPage() {
         return;
       }
 
-      if (res.status !== 404 && !res.ok) {
+      if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
         setActionError(
           errJson?.error?.message ||
@@ -368,7 +304,7 @@ export default function ModerasiAdminPage() {
         return;
       }
 
-      if (res.status !== 404 && !res.ok) {
+      if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
         setActionError(
           errJson?.error?.message ||
@@ -594,12 +530,13 @@ export default function ModerasiAdminPage() {
                       fill
                       sizes="(max-width: 860px) 100vw, 600px"
                       className={styles.heroImg}
+                      unoptimized={selectedReview.image.startsWith("https://")}
                       priority
                     />
                     {selectedReview.status === "pending" && (
                       <span className={styles.queueSticker}>
-                        Antrean #0{currentPendingIndex} dari 0
-                        {Math.max(counts.pending, 1)}
+                        Antrean #{String(currentPendingIndex).padStart(2, "0")} dari{" "}
+                        {String(Math.max(counts.pending, 1)).padStart(2, "0")}
                       </span>
                     )}
                     <span className={styles.cafePickBadge}>
@@ -810,6 +747,7 @@ export default function ModerasiAdminPage() {
                             fill
                             sizes="46px"
                             className={styles.queueThumb}
+                            unoptimized={item.image.startsWith("https://")}
                           />
                         </div>
                         <div>

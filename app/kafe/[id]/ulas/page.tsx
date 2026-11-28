@@ -3,11 +3,11 @@
 import { FormEvent, Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import styles from "./page.module.css";
 
 interface UserSession {
-  id: number;
+  id: string;
   name: string;
   role: "user" | "admin";
 }
@@ -16,26 +16,10 @@ interface CafeSummary {
   id: string;
   name: string;
   location: string;
-  rating: string;
+  rating: number;
+  reviewCount: number;
   image: string;
 }
-
-const CAFES: Record<string, CafeSummary> = {
-  "kedai-sela": {
-    id: "kedai-sela",
-    name: "Kedai Sela",
-    location: "Sukarame, Bandar Lampung",
-    rating: "4.8",
-    image: "/cafe.jpg",
-  },
-  "ruang-seduh": {
-    id: "ruang-seduh",
-    name: "Ruang Seduh",
-    location: "Way Halim, Bandar Lampung",
-    rating: "4.9",
-    image: "/cafe.jpg",
-  },
-};
 
 const RATING_LABELS: Record<number, string> = {
   1: "1.0 / 5.0 — KURANG MEMUASKAN",
@@ -46,55 +30,168 @@ const RATING_LABELS: Record<number, string> = {
 };
 
 const FACILITY_OPTIONS = [
-  "Wi-Fi Kencang",
-  "Ada Colokan",
-  "Area Outdoor",
-  "Parkir Luas",
+  "Ada Wi-Fi",
+  "Banyak stopkontak",
+  "Area tenang",
+  "Area santai luas",
+  "Manual brew",
+  "Parkir luas",
 ];
 
 function TulisUlasanContent() {
   const router = useRouter();
   const params = useParams<{ id: string }>();
-  const cafeId = typeof params?.id === "string" ? params.id : "kedai-sela";
-  const cafe = CAFES[cafeId] ?? CAFES["kedai-sela"];
+  const searchParams = useSearchParams();
+
+  const cafeId = typeof params?.id === "string" ? params.id : "";
+  const editReviewId = searchParams.get("edit")?.trim() || "";
+  const isEditMode = Boolean(editReviewId);
 
   const [user, setUser] = useState<UserSession | null>(null);
+  const [cafe, setCafe] = useState<CafeSummary | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [pageError, setPageError] = useState<string | null>(null);
   const [rating, setRating] = useState<number>(0);
   const [reviewText, setReviewText] = useState("");
-  const [selectedFacilities, setSelectedFacilities] = useState<string[]>([
-    "Wi-Fi Kencang",
-    "Ada Colokan",
-  ]);
+  const [selectedFacilities, setSelectedFacilities] = useState<string[]>([]);
   const [ratingError, setRatingError] = useState("");
   const [textError, setTextError] = useState("");
   const [submitError, setSubmitError] = useState("");
+  const [conflictReview, setConflictReview] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const timer = setTimeout(() => {
+    let active = true;
+
+    const initPage = async () => {
+      if (!cafeId) {
+        if (active) {
+          setPageError("Kafe tidak ditemukan.");
+          setCheckingAuth(false);
+        }
+        return;
+      }
+
       try {
-        const raw = localStorage.getItem("brewspace_user");
-        if (!raw) {
-          router.replace(
-            `/login?next=/kafe/${cafeId}/ulas&cafe=${encodeURIComponent(cafe.name)}`
-          );
+        const meRes = await fetch("/api/auth/me", { credentials: "include" });
+        if (!active) return;
+
+        if (meRes.status === 401 || !meRes.ok) {
+          if (typeof window !== "undefined") {
+            localStorage.removeItem("brewspace_user");
+          }
+          const nextPath = editReviewId
+            ? `/kafe/${cafeId}/ulas?edit=${encodeURIComponent(editReviewId)}`
+            : `/kafe/${cafeId}/ulas`;
+          router.replace(`/login?next=${encodeURIComponent(nextPath)}`);
           return;
         }
-        setUser(JSON.parse(raw));
+
+        const meJson = await meRes.json().catch(() => ({}));
+        if (!meJson?.user) {
+          router.replace(`/login?next=${encodeURIComponent(`/kafe/${cafeId}/ulas`)}`);
+          return;
+        }
+
+        const sessionUser: UserSession = {
+          id: String(meJson.user.id),
+          name: meJson.user.name,
+          role: meJson.user.role,
+        };
+        setUser(sessionUser);
+        if (typeof window !== "undefined") {
+          localStorage.setItem("brewspace_user", JSON.stringify(sessionUser));
+        }
+
+        const cafeRes = await fetch(`/api/cafes/${encodeURIComponent(cafeId)}`, {
+          credentials: "include",
+        });
+        if (!active) return;
+
+        if (!cafeRes.ok) {
+          const errJson = await cafeRes.json().catch(() => ({}));
+          setPageError(
+            errJson?.error?.message ||
+              (cafeRes.status === 404
+                ? "Kafe tidak ditemukan di katalog BrewSpace."
+                : "Gagal memuat informasi kafe.")
+          );
+          setCheckingAuth(false);
+          return;
+        }
+
+        const cafeJson = await cafeRes.json().catch(() => ({}));
+        const c = cafeJson?.data;
+        if (!c) {
+          setPageError("Data kafe tidak valid.");
+          setCheckingAuth(false);
+          return;
+        }
+
+        setCafe({
+          id: c.id,
+          name: c.name,
+          location: c.subtitle || `${c.area}, Bandar Lampung`,
+          rating: Number(c.rating) || 0,
+          reviewCount: Number(c.reviewCount) || 0,
+          image: c.image || "/cafe.jpg",
+        });
+
+        if (editReviewId) {
+          const revRes = await fetch(`/api/reviews/${encodeURIComponent(editReviewId)}`, {
+            credentials: "include",
+          });
+          if (!active) return;
+
+          if (revRes.status === 401) {
+            router.replace(
+              `/login?next=${encodeURIComponent(
+                `/kafe/${cafeId}/ulas?edit=${encodeURIComponent(editReviewId)}`
+              )}`
+            );
+            return;
+          }
+
+          if (!revRes.ok) {
+            const errJson = await revRes.json().catch(() => ({}));
+            setPageError(
+              errJson?.error?.message ||
+                "Ulasan tidak ditemukan atau Anda tidak berhak mengubah ulasan ini."
+            );
+            setCheckingAuth(false);
+            return;
+          }
+
+          const revJson = await revRes.json().catch(() => ({}));
+          const revData = revJson?.data;
+          if (!revData || revData.cafeId !== c.id) {
+            setPageError("Data ulasan tidak sesuai dengan kafe ini.");
+            setCheckingAuth(false);
+            return;
+          }
+
+          setRating(Number(revData.rating) || 0);
+          setReviewText(typeof revData.text === "string" ? revData.text : "");
+          setSelectedFacilities(
+            Array.isArray(revData.facilities) ? revData.facilities : []
+          );
+        }
+
         setCheckingAuth(false);
       } catch {
-        localStorage.removeItem("brewspace_user");
-        router.replace(
-          `/login?next=/kafe/${cafeId}/ulas&cafe=${encodeURIComponent(cafe.name)}`
-        );
+        if (active) {
+          setPageError("Tidak dapat terhubung ke server. Periksa koneksi internetmu.");
+          setCheckingAuth(false);
+        }
       }
-    }, 0);
+    };
 
-    return () => clearTimeout(timer);
-  }, [router, cafeId, cafe.name]);
+    initPage();
+    return () => {
+      active = false;
+    };
+  }, [router, cafeId, editReviewId]);
 
   const handleLogout = async () => {
     try {
@@ -121,7 +218,10 @@ function TulisUlasanContent() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!cafe) return;
+
     setSubmitError("");
+    setConflictReview(false);
     let valid = true;
 
     if (rating < 1 || rating > 5) {
@@ -132,9 +232,9 @@ function TulisUlasanContent() {
     }
 
     const trimmed = reviewText.trim();
-    if (trimmed.length < 20) {
+    if (trimmed.length < 20 || trimmed.length > 1000) {
       setTextError(
-        "Ceritakan pengalamanmu minimal 20 karakter agar membantu pembaca lain."
+        "Ulasan harus terdiri dari 20 hingga 1000 karakter agar membantu pembaca lain."
       );
       valid = false;
     } else {
@@ -145,16 +245,28 @@ function TulisUlasanContent() {
 
     setIsSubmitting(true);
     try {
-      const res = await fetch("/api/reviews", {
-        method: "POST",
+      const endpoint = isEditMode
+        ? `/api/reviews/${encodeURIComponent(editReviewId)}`
+        : "/api/reviews";
+      const method = isEditMode ? "PATCH" : "POST";
+      const payload = isEditMode
+        ? {
+            rating,
+            text: trimmed,
+            facilities: selectedFacilities,
+          }
+        : {
+            cafeId: cafe.id,
+            rating,
+            text: trimmed,
+            facilities: selectedFacilities,
+          };
+
+      const res = await fetch(endpoint, {
+        method,
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({
-          cafeId: cafe.id,
-          rating,
-          text: trimmed,
-          facilities: selectedFacilities,
-        }),
+        body: JSON.stringify(payload),
       });
 
       if (res.status === 401) {
@@ -167,8 +279,11 @@ function TulisUlasanContent() {
         return;
       }
 
-      if (res.status !== 404 && !res.ok) {
+      if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
+        if (res.status === 409) {
+          setConflictReview(true);
+        }
         setSubmitError(
           errJson?.error?.message ||
             errJson?.message ||
@@ -197,11 +312,47 @@ function TulisUlasanContent() {
           className="zine-card"
           style={{ padding: "24px 32px", textAlign: "center" }}
         >
-          <p style={{ fontWeight: 800 }}>Memeriksa sesi...</p>
+          <p style={{ fontWeight: 800 }}>Memeriksa sesi & memuat formulir...</p>
         </div>
       </div>
     );
   }
+
+  if (pageError || !cafe) {
+    return (
+      <div
+        className={styles.page}
+        style={{ display: "grid", placeItems: "center", padding: "24px" }}
+      >
+        <div
+          className="zine-card"
+          style={{
+            maxWidth: "460px",
+            width: "100%",
+            padding: "28px 24px",
+            textAlign: "center",
+            display: "flex",
+            flexDirection: "column",
+            gap: "12px",
+            alignItems: "center",
+          }}
+        >
+          <span className={styles.cafeTag}>Tidak Dapat Memuat</span>
+          <h1 style={{ fontSize: "1.8rem", lineHeight: 1.05 }}>Formulir Tidak Tersedia</h1>
+          <p style={{ fontSize: "0.9rem", color: "#4B5563" }}>
+            {pageError || "Kafe tidak ditemukan."}
+          </p>
+          <Link href="/" className={styles.viewReviewsBtn}>
+            ← Kembali ke Katalog
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const allFacilityOptions = Array.from(
+    new Set([...FACILITY_OPTIONS, ...selectedFacilities])
+  );
 
   return (
     <div className={styles.page}>
@@ -249,21 +400,32 @@ function TulisUlasanContent() {
       </header>
 
       <div className={styles.subBar}>
-        <Link href={`/kafe/${cafe.id}`} className={styles.subBarLeft}>
-          ← Batal &amp; Kembali ke {cafe.name}
+        <Link
+          href={isEditMode ? "/ulasan-saya" : `/kafe/${cafe.id}`}
+          className={styles.subBarLeft}
+        >
+          ← Batal &amp; Kembali ke {isEditMode ? "Ulasan Saya" : cafe.name}
         </Link>
-        <div className={styles.subBarRight}>Ulasan</div>
+        <div className={styles.subBarRight}>
+          {isEditMode ? "Edit Ulasan" : "Ulasan Baru"}
+        </div>
       </div>
 
       <main className={styles.main}>
         <section>
           <div className={styles.kicker}>
             <span className={styles.redDot} aria-hidden="true" />
-            <span>Formulir Redaksi Indie</span>
+            <span>
+              {isEditMode ? "Pembaruan Ulasan Anggota" : "Formulir Redaksi Indie"}
+            </span>
           </div>
-          <h1 className={styles.pageTitle}>Gimana Pengalamanmu?</h1>
+          <h1 className={styles.pageTitle}>
+            {isEditMode ? "Perbarui Ulasanmu" : "Gimana Pengalamanmu?"}
+          </h1>
           <p className={styles.pageDesc}>
-            Bagikan catatan jujurmu. Tanpa buzzer, tanpa basa-basi korporat.
+            {isEditMode
+              ? "Setelah diperbarui, ulasan akan berstatus menunggu moderasi ulang sebelum tampil ke publik."
+              : "Bagikan catatan jujurmu. Tanpa buzzer, tanpa basa-basi korporat."}
           </p>
         </section>
 
@@ -275,16 +437,19 @@ function TulisUlasanContent() {
               fill
               sizes="72px"
               className={styles.cafeImg}
+              unoptimized={cafe.image.startsWith("https://")}
             />
           </div>
           <div className={styles.cafeMeta}>
             <div className={styles.cafeTopRow}>
               <h2 className={styles.cafeName}>{cafe.name}</h2>
-              <span className={styles.cafeTag}>Kafe Pilihan</span>
+              <span className={styles.cafeTag}>Kafe Lokal</span>
             </div>
             <p className={styles.cafeLoc}>📍 {cafe.location}</p>
             <span className={styles.cafeRatingPill}>
-              Rating Komunitas: {cafe.rating}
+              {cafe.reviewCount > 0
+                ? `Rating Komunitas: ${cafe.rating.toFixed(1)} (${cafe.reviewCount} ulasan)`
+                : "Belum ada rating publik"}
             </span>
           </div>
         </section>
@@ -294,9 +459,13 @@ function TulisUlasanContent() {
             <div className={styles.successHead}>
               <div className={styles.successIcon}>✓</div>
               <div>
-                <h2 className={styles.successTitle}>Siap Dikurasi!</h2>
+                <h2 className={styles.successTitle}>
+                  {isEditMode ? "Perubahan Disimpan!" : "Siap Dikurasi!"}
+                </h2>
                 <p className={styles.successDesc}>
-                  Ulasanmu sudah dikirim dan menunggu moderasi redaksi BrewSpace.
+                  {isEditMode
+                    ? "Ulasanmu berhasil diperbarui dan diajukan ulang ke antrean moderasi admin."
+                    : "Ulasanmu sudah dikirim dan menunggu moderasi redaksi BrewSpace."}
                 </p>
               </div>
             </div>
@@ -319,7 +488,17 @@ function TulisUlasanContent() {
           <form onSubmit={handleSubmit} className={styles.form} noValidate>
             {submitError && (
               <div className={styles.inlineError} role="alert">
-                {submitError}
+                <p>{submitError}</p>
+                {conflictReview && (
+                  <p style={{ marginTop: "6px" }}>
+                    <Link
+                      href="/ulasan-saya"
+                      style={{ textDecoration: "underline", color: "#1D4ED8" }}
+                    >
+                      Buka Ulasan Saya untuk Edit →
+                    </Link>
+                  </p>
+                )}
               </div>
             )}
 
@@ -376,14 +555,14 @@ function TulisUlasanContent() {
                   Ceritakan Pengalamanmu
                 </label>
                 <span className={styles.charCount}>
-                  {reviewText.length} / 500 karakter
+                  {reviewText.length} / 1000 karakter
                 </span>
               </div>
 
               <textarea
                 id="reviewText"
                 className={styles.textarea}
-                maxLength={500}
+                maxLength={1000}
                 disabled={isSubmitting}
                 placeholder="Ceritakan rasa kopi, suasana tempat, kenyamanan nugas, atau keramahan baristanya..."
                 value={reviewText}
@@ -399,7 +578,7 @@ function TulisUlasanContent() {
                 </div>
               ) : (
                 <div className={styles.helperBox}>
-                  ⓘ Isi ulasan minimal 20 karakter untuk membantu kurasi pembaca
+                  ⓘ Isi ulasan 20–1000 karakter untuk membantu kurasi pembaca
                   lain.
                 </div>
               )}
@@ -414,7 +593,7 @@ function TulisUlasanContent() {
               </div>
 
               <div className={styles.facilityGrid}>
-                {FACILITY_OPTIONS.map((fac) => {
+                {allFacilityOptions.map((fac) => {
                   const checked = selectedFacilities.includes(fac);
                   return (
                     <label
@@ -442,8 +621,10 @@ function TulisUlasanContent() {
               disabled={isSubmitting}
             >
               {isSubmitting
-                ? "Mengirim ulasan..."
-                : "Kirim Ulasan untuk Moderasi →"}
+                ? "Menyimpan ulasan..."
+                : isEditMode
+                  ? "Simpan Perubahan & Ajukan Moderasi →"
+                  : "Kirim Ulasan untuk Moderasi →"}
             </button>
           </form>
         )}

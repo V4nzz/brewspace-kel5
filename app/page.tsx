@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import styles from "./page.module.css";
 
 interface UserSession {
-  id: number;
+  id: string;
   name: string;
   username: string;
   role: "user" | "admin";
@@ -31,42 +31,13 @@ interface CafeItem {
   };
 }
 
-const SAMPLE_CAFES: CafeItem[] = [
-  {
-    id: "kedai-sela",
-    name: "Kedai Sela",
-    area: "Sukarame",
-    address: "Jl. Ryacudu No. 44, Sukarame, Bandar Lampung",
-    rating: 4.8,
-    reviewCount: 42,
-    openUntil: "22:00 WIB",
-    image: "/cafe.jpg",
-    facilities: ["Ada Wi-Fi", "Banyak stopkontak", "Area santai luas"],
-    featured: true,
-    quote: {
-      text: "Kalau mau nugas, pilih meja dekat jendela. Suasananya tenang, playlist-nya asik, dan kopinya nendang! Cocok buat deep work bareng laptop.",
-      author: "Dian Pratiwi (@dianprat)",
-      verified: true,
-    },
-  },
-  {
-    id: "ruang-seduh",
-    name: "Ruang Seduh",
-    area: "Way Halim",
-    address: "Jl. Kimeja No. 12, Way Halim, Bandar Lampung",
-    rating: 4.9,
-    reviewCount: 38,
-    openUntil: "23:00 WIB",
-    image: "/cafe.jpg",
-    facilities: ["Manual brew", "Area tenang", "Ada Wi-Fi"],
-    quote: {
-      text: "Cold brew dan pour over V60-nya salah satu yang terbaik di Lampung. Barista sangat ramah diajak ngobrol soal beans.",
-      author: "Rama S. (Penikmat Manual Brew)",
-    },
-  },
+const FILTER_OPTIONS = [
+  "Semua",
+  "Ada Wi-Fi",
+  "Banyak stopkontak",
+  "Area tenang",
+  "Manual brew",
 ];
-
-const FILTER_OPTIONS = ["Semua", "Ada Wi-Fi", "Banyak stopkontak", "Area tenang"];
 
 export default function JelajahiKafePage() {
   const router = useRouter();
@@ -79,19 +50,44 @@ export default function JelajahiKafePage() {
   const [showFiltersMobile, setShowFiltersMobile] = useState(true);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const timer = setTimeout(() => {
+    let active = true;
+    const syncSession = async () => {
       try {
-        const raw = localStorage.getItem("brewspace_user");
-        if (raw) {
-          setUser(JSON.parse(raw));
+        const res = await fetch("/api/auth/me", { credentials: "include" });
+        if (!active) return;
+
+        if (!res.ok) {
+          if (typeof window !== "undefined") {
+            localStorage.removeItem("brewspace_user");
+          }
+          setUser(null);
+          return;
+        }
+
+        const json = await res.json().catch(() => ({}));
+        if (json?.user) {
+          const normalized: UserSession = {
+            id: String(json.user.id),
+            name: json.user.name,
+            username: json.user.username,
+            role: json.user.role,
+          };
+          setUser(normalized);
+          if (typeof window !== "undefined") {
+            localStorage.setItem("brewspace_user", JSON.stringify(normalized));
+          }
+        } else {
+          setUser(null);
         }
       } catch {
-        localStorage.removeItem("brewspace_user");
+        // Biarkan state user fallback ke null bila gagal terhubung
       }
-    }, 0);
+    };
 
-    return () => clearTimeout(timer);
+    syncSession();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const loadCafes = useCallback(async (isRetry = false) => {
@@ -102,12 +98,6 @@ export default function JelajahiKafePage() {
 
     try {
       const res = await fetch("/api/cafes", { credentials: "include" });
-
-      if (res.status === 404) {
-        setCafes(SAMPLE_CAFES);
-        setCafesError(null);
-        return;
-      }
 
       if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
@@ -360,6 +350,7 @@ export default function JelajahiKafePage() {
                       fill
                       sizes="(max-width: 860px) 100vw, 520px"
                       className={styles.featuredImg}
+                      unoptimized={featuredCafe.image.startsWith("https://")}
                       priority
                     />
                     <span className={styles.stickerTopLeft}>
@@ -491,6 +482,7 @@ export default function JelajahiKafePage() {
                             fill
                             sizes="96px"
                             className={styles.thumbImg}
+                            unoptimized={cafe.image.startsWith("https://")}
                           />
                           <span className={styles.thumbAreaTag}>
                             {cafe.area}
@@ -558,8 +550,8 @@ export default function JelajahiKafePage() {
           <Link
             href={
               user
-                ? "/kafe/kedai-sela/ulas"
-                : "/login?next=/kafe/kedai-sela/ulas"
+                ? `/kafe/${featuredCafe?.id ?? "kedai-sela"}/ulas`
+                : `/login?next=${encodeURIComponent(`/kafe/${featuredCafe?.id ?? "kedai-sela"}/ulas`)}`
             }
             className={styles.ctaBtn}
           >
@@ -585,7 +577,9 @@ export default function JelajahiKafePage() {
         </Link>
         <Link
           href={
-            user ? "/kafe/kedai-sela/ulas" : "/login?next=/kafe/kedai-sela/ulas"
+            user
+              ? `/kafe/${featuredCafe?.id ?? "kedai-sela"}/ulas`
+              : `/login?next=${encodeURIComponent(`/kafe/${featuredCafe?.id ?? "kedai-sela"}/ulas`)}`
           }
           className={styles.bottomNavItem}
         >

@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import styles from "./page.module.css";
 
 interface UserSession {
-  id: number;
+  id: string;
   name: string;
   role: "user" | "admin";
 }
@@ -23,51 +23,12 @@ interface MyReviewItem {
   date: string;
   status: ReviewStatus;
   text: string;
+  facilities?: string[];
   image?: string;
   imageCaption?: string;
   readersCount?: number;
   rejectionReason?: string;
 }
-
-const SAMPLE_MY_REVIEWS: MyReviewItem[] = [
-  {
-    id: "my-1",
-    cafeId: "kedai-sela",
-    cafeName: "Kedai Sela",
-    location: "Sukarame, B. Lampung",
-    rating: 5,
-    date: "14 Mei 2024 (Baru saja)",
-    status: "pending",
-    image: "/cafe.jpg",
-    imageCaption: "Foto Lampiran: Bar & Suasana",
-    text: "Tempat favorit baru di Sukarame! Baristanya ramah banget waktu tanya-tanya single origin beans. Musiknya santai gak bikin berisik pas lagi fokus kerja.",
-  },
-  {
-    id: "my-2",
-    cafeId: "ruang-seduh",
-    cafeName: "Ruang Seduh",
-    location: "Way Halim, B. Lampung",
-    rating: 4,
-    date: "20 April 2024",
-    status: "published",
-    image: "/cafe.jpg",
-    imageCaption: "Terbit di Buletin Edisi #03",
-    readersCount: 342,
-    text: "Cold brew dan pour over V60-nya salah satu yang terbaik di Lampung. Barista sangat ramah diajak ngobrol soal beans.",
-  },
-  {
-    id: "my-3",
-    cafeId: "kedai-sela",
-    cafeName: "Kopi Kenangan Ruko Antasari",
-    location: "Antasari, B. Lampung",
-    rating: 2,
-    date: "10 Maret 2024",
-    status: "rejected",
-    text: "Kopi susunya lumayan enak, gunakan kode voucher PROMOHEMAT50 untuk diskon 50% lewat aplikasi pesan antar online...",
-    rejectionReason:
-      "Ulasan terindikasi mengandung konten promosi kode voucher eksternal dan tidak memuat ulasan orisinil tentang fasilitas atau suasana kafe.",
-  },
-];
 
 export default function UlasanSayaPage() {
   const router = useRouter();
@@ -77,25 +38,57 @@ export default function UlasanSayaPage() {
   const [isLoadingReviews, setIsLoadingReviews] = useState(true);
   const [reviewsError, setReviewsError] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<"all" | ReviewStatus>("all");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const timer = setTimeout(() => {
+    let active = true;
+
+    const verifyAuth = async () => {
       try {
-        const raw = localStorage.getItem("brewspace_user");
-        if (!raw) {
+        const res = await fetch("/api/auth/me", { credentials: "include" });
+        if (!active) return;
+
+        if (res.status === 401 || !res.ok) {
+          if (typeof window !== "undefined") {
+            localStorage.removeItem("brewspace_user");
+          }
           router.replace("/login?next=/ulasan-saya");
           return;
         }
-        setUser(JSON.parse(raw));
+
+        const json = await res.json().catch(() => ({}));
+        if (!json?.user) {
+          router.replace("/login?next=/ulasan-saya");
+          return;
+        }
+
+        const sessionUser: UserSession = {
+          id: String(json.user.id),
+          name: json.user.name,
+          role: json.user.role,
+        };
+        setUser(sessionUser);
+        if (typeof window !== "undefined") {
+          localStorage.setItem("brewspace_user", JSON.stringify(sessionUser));
+        }
         setCheckingAuth(false);
       } catch {
-        localStorage.removeItem("brewspace_user");
-        router.replace("/login?next=/ulasan-saya");
+        if (active) {
+          setCheckingAuth(false);
+          setReviewsError(
+            "Tidak dapat terhubung ke server untuk memverifikasi sesi."
+          );
+          setIsLoadingReviews(false);
+        }
       }
-    }, 0);
+    };
 
-    return () => clearTimeout(timer);
+    verifyAuth();
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   const loadMyReviews = useCallback(
@@ -113,12 +106,6 @@ export default function UlasanSayaPage() {
             localStorage.removeItem("brewspace_user");
           }
           router.replace("/login?next=/ulasan-saya");
-          return;
-        }
-
-        if (res.status === 404) {
-          setReviews(SAMPLE_MY_REVIEWS);
-          setReviewsError(null);
           return;
         }
 
@@ -176,6 +163,43 @@ export default function UlasanSayaPage() {
       setUser(null);
       router.push("/login");
       router.refresh();
+    }
+  };
+
+  const handleDeleteReview = async (reviewId: string) => {
+    setDeletingId(reviewId);
+    setDeleteError(null);
+
+    try {
+      const res = await fetch(`/api/reviews/${encodeURIComponent(reviewId)}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+
+      if (res.status === 401) {
+        if (typeof window !== "undefined") {
+          localStorage.removeItem("brewspace_user");
+        }
+        router.replace("/login?next=/ulasan-saya");
+        return;
+      }
+
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        setDeleteError(
+          errJson?.error?.message ||
+            errJson?.message ||
+            `Gagal menghapus ulasan (Kode ${res.status}).`
+        );
+        return;
+      }
+
+      setReviews((prev) => prev.filter((r) => r.id !== reviewId));
+      setConfirmDeleteId(null);
+    } catch {
+      setDeleteError("Tidak dapat terhubung ke server saat menghapus ulasan.");
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -357,6 +381,12 @@ export default function UlasanSayaPage() {
           </button>
         </div>
 
+        {deleteError && (
+          <div className={styles.actionError} role="alert">
+            {deleteError}
+          </div>
+        )}
+
         {isLoadingReviews ? (
           <section className={styles.ctaCard} aria-label="Memuat ulasan">
             <div className={styles.ctaIcon}>⏳</div>
@@ -467,6 +497,7 @@ export default function UlasanSayaPage() {
                       fill
                       sizes="(max-width: 820px) 100vw, 760px"
                       className={styles.photoImg}
+                      unoptimized={item.image.startsWith("https://")}
                     />
                     {item.imageCaption && (
                       <span
@@ -482,13 +513,23 @@ export default function UlasanSayaPage() {
                   </div>
                 )}
 
+                {item.facilities && item.facilities.length > 0 && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                    {item.facilities.map((fac) => (
+                      <span key={fac} className="zine-sticker">
+                        {fac}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
                 {item.status === "published" ? (
                   <>
                     <div className={`zine-quote ${styles.publishedQuote}`}>
                       “{item.text}”
                     </div>
                     <div className={styles.cardFooter}>
-                      <span>👁 {item.readersCount ?? 0} Pembaca</span>
+                      <span>✓ Tayang di Halaman Kafe</span>
                       <Link
                         href={`/kafe/${item.cafeId}`}
                         className={styles.publicLink}
@@ -521,14 +562,51 @@ export default function UlasanSayaPage() {
                         <p>{item.rejectionReason}</p>
                       </div>
                     )}
-                    <Link
-                      href={`/kafe/${item.cafeId}/ulas`}
-                      className={styles.reapplyBtn}
-                    >
-                      ✎ Edit &amp; Ajukan Ulang
-                    </Link>
                   </>
                 )}
+
+                <div className={styles.cardActions}>
+                  <Link
+                    href={`/kafe/${item.cafeId}/ulas?edit=${encodeURIComponent(item.id)}`}
+                    className={styles.reapplyBtn}
+                  >
+                    {item.status === "rejected"
+                      ? "✎ Edit & Ajukan Ulang"
+                      : "✎ Edit Ulasan"}
+                  </Link>
+
+                  {confirmDeleteId === item.id ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteReview(item.id)}
+                        disabled={deletingId === item.id}
+                        className={styles.deleteConfirmBtn}
+                      >
+                        {deletingId === item.id ? "Menghapus..." : "Yakin Hapus?"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        disabled={deletingId === item.id}
+                        className={styles.reapplyBtn}
+                      >
+                        Batal
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmDeleteId(item.id);
+                        setDeleteError(null);
+                      }}
+                      className={styles.deleteBtn}
+                    >
+                      🗑 Hapus
+                    </button>
+                  )}
+                </div>
               </article>
             ))}
           </section>
@@ -559,7 +637,7 @@ export default function UlasanSayaPage() {
           <span>💬</span>
           <span>Ulasan</span>
         </Link>
-        <Link href="/kafe/kedai-sela/ulas" className={styles.bottomNavItem}>
+        <Link href="/" className={styles.bottomNavItem}>
           <span>✎</span>
           <span>Tulis</span>
         </Link>
