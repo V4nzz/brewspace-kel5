@@ -53,6 +53,7 @@ export default function RegisterPage() {
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({
           name: name.trim(),
           username: username.trim(),
@@ -64,7 +65,13 @@ export default function RegisterPage() {
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
-        setErrorMsg(data?.error || "Gagal mendaftar. Coba username atau email lain.");
+        const message =
+          typeof data?.error === "string"
+            ? data.error
+            : data?.error?.message ||
+              data?.message ||
+              "Gagal mendaftar. Coba username atau email lain.";
+        setErrorMsg(message);
         return;
       }
 

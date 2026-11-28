@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { apiError, requireAdmin, verifySameOrigin } from '@/lib/auth';
+import { recordAuditLog } from '@/lib/audit';
+import { getClientIp } from '@/lib/rate-limit';
 import { parsePositiveIntId } from '@/lib/validation';
 
 export async function PATCH(
@@ -21,7 +23,7 @@ export async function PATCH(
     }
 
     const body = await req.json().catch(() => null);
-    if (!body || typeof body !== 'object') {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return apiError(400, 'BAD_REQUEST', 'Payload JSON tidak valid');
     }
 
@@ -34,7 +36,11 @@ export async function PATCH(
     if (status === 'rejected') {
       const reason = typeof body.rejectionReason === 'string' ? body.rejectionReason.trim() : '';
       if (!reason || reason.length > 500) {
-        return apiError(400, 'VALIDATION_ERROR', 'Alasan penolakan wajib diisi (maks 500 karakter)');
+        return apiError(
+          400,
+          'VALIDATION_ERROR',
+          'Alasan penolakan wajib diisi (maks 500 karakter)'
+        );
       }
       rejectionReason = reason;
     }
@@ -47,7 +53,7 @@ export async function PATCH(
            moderated_at = NOW(),
            updated_at = NOW()
        WHERE id = $4
-       RETURNING id, status, rejection_reason, moderated_at;`,
+       RETURNING id, cafe_id, status, rejection_reason, moderated_at;`,
       [status, rejectionReason, auth.user.id, reviewId]
     );
 
@@ -56,6 +62,22 @@ export async function PATCH(
     }
 
     const row = updated.rows[0];
+
+    await recordAuditLog({
+      userId: auth.user.id,
+      identifier: auth.user.username,
+      action: 'REVIEW_MODERATE',
+      ipAddress: getClientIp(req),
+      userAgent: req.headers.get('user-agent') || null,
+      targetType: 'REVIEW',
+      targetId: String(row.id),
+      metadata: {
+        cafeId: row.cafe_id,
+        status: row.status,
+        hasRejectionReason: Boolean(row.rejection_reason),
+      },
+    });
+
     return NextResponse.json(
       {
         message: `Status ulasan berhasil diubah menjadi ${row.status}`,

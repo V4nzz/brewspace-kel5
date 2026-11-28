@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import styles from "./page.module.css";
 
 interface UserSession {
-  id: number | string;
+  id: string;
   name: string;
   username?: string;
   role: "user" | "admin";
@@ -31,7 +31,13 @@ interface CafeItem {
   };
 }
 
-const FILTER_OPTIONS = ["Semua", "Ada Wi-Fi", "Banyak stopkontak", "Area tenang"];
+const FILTER_OPTIONS = [
+  "Semua",
+  "Ada Wi-Fi",
+  "Banyak stopkontak",
+  "Area tenang",
+  "Manual brew",
+];
 
 export default function JelajahiKafePage() {
   const router = useRouter();
@@ -51,22 +57,33 @@ export default function JelajahiKafePage() {
     const verifySession = async () => {
       try {
         const res = await fetch("/api/auth/me", { credentials: "include" });
+        if (cancelled) return;
+
         if (!res.ok) {
           if (typeof window !== "undefined") {
             localStorage.removeItem("brewspace_user");
           }
-          if (!cancelled) setUser(null);
+          setUser(null);
           return;
         }
 
         const data = await res.json().catch(() => null);
         if (!cancelled && data?.user) {
-          setUser(data.user);
+          const normalized: UserSession = {
+            id: String(data.user.id),
+            name: data.user.name,
+            username: data.user.username,
+            role: data.user.role,
+          };
+          setUser(normalized);
           if (typeof window !== "undefined") {
-            localStorage.setItem("brewspace_user", JSON.stringify(data.user));
+            localStorage.setItem("brewspace_user", JSON.stringify(normalized));
           }
+        } else if (!cancelled) {
+          setUser(null);
         }
       } catch {
+        // Tetap tampil sebagai Guest jika gagal cek sesi
       }
     };
 
@@ -136,6 +153,7 @@ export default function JelajahiKafePage() {
         credentials: "include",
       });
     } catch {
+      // Abaikan error jaringan saat logout
     } finally {
       if (typeof window !== "undefined") {
         localStorage.removeItem("brewspace_user");
@@ -147,7 +165,7 @@ export default function JelajahiKafePage() {
   };
 
   const featuredCafe = cafes.find((c) => c.featured) ?? cafes[0] ?? null;
-  const defaultReviewCafeId = featuredCafe?.id ?? "kedai-sela";
+  const defaultReviewCafeId = featuredCafe?.id ?? "qalu-coffee";
   const isSearchingOrFiltering =
     searchQuery.trim().length > 0 || selectedFilter !== "Semua";
 
@@ -344,6 +362,9 @@ export default function JelajahiKafePage() {
                       fill
                       sizes="(max-width: 860px) 100vw, 520px"
                       className={styles.featuredImg}
+                      unoptimized={Boolean(
+                        featuredCafe.image?.startsWith("https://")
+                      )}
                       priority
                     />
                     <span className={styles.stickerTopLeft}>
@@ -475,6 +496,9 @@ export default function JelajahiKafePage() {
                             fill
                             sizes="96px"
                             className={styles.thumbImg}
+                            unoptimized={Boolean(
+                              cafe.image?.startsWith("https://")
+                            )}
                           />
                           <span className={styles.thumbAreaTag}>
                             {cafe.area}

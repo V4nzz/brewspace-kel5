@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import styles from "./page.module.css";
 
 interface UserSession {
-  id: number | string;
+  id: string;
   name: string;
   role: "user" | "admin";
 }
@@ -77,6 +77,7 @@ export default function ModerasiAdminPage() {
               const raw = localStorage.getItem("brewspace_user");
               if (raw) setUser(JSON.parse(raw));
             } catch {
+              // Abaikan jika gagal parse localStorage
             }
           }
           setAuthStatus("forbidden");
@@ -84,9 +85,14 @@ export default function ModerasiAdminPage() {
         }
 
         if (json?.data) {
-          setUser(json.data);
+          const normalized: UserSession = {
+            id: String(json.data.id),
+            name: json.data.name,
+            role: json.data.role,
+          };
+          setUser(normalized);
           if (typeof window !== "undefined") {
-            localStorage.setItem("brewspace_user", JSON.stringify(json.data));
+            localStorage.setItem("brewspace_user", JSON.stringify(normalized));
           }
         }
         setAuthStatus("authorized");
@@ -186,6 +192,7 @@ export default function ModerasiAdminPage() {
         credentials: "include",
       });
     } catch {
+      // Abaikan error jaringan saat logout
     } finally {
       if (typeof window !== "undefined") {
         localStorage.removeItem("brewspace_user");
@@ -557,17 +564,21 @@ export default function ModerasiAdminPage() {
                 <article className={`zine-card ${styles.detailCard}`}>
                   <div className={styles.heroImgWrap}>
                     <Image
-                      src={selectedReview.image}
+                      src={selectedReview.image || "/cafe.jpg"}
                       alt={`Foto ${selectedReview.areaLabel}`}
                       fill
                       sizes="(max-width: 860px) 100vw, 600px"
                       className={styles.heroImg}
+                      unoptimized={Boolean(
+                        selectedReview.image?.startsWith("https://")
+                      )}
                       priority
                     />
                     {selectedReview.status === "pending" && (
                       <span className={styles.queueSticker}>
-                        Antrean #0{currentPendingIndex} dari 0
-                        {Math.max(counts.pending, 1)}
+                        Antrean #{String(currentPendingIndex).padStart(2, "0")}{" "}
+                        dari{" "}
+                        {String(Math.max(counts.pending, 1)).padStart(2, "0")}
                       </span>
                     )}
                     <span className={styles.cafePickBadge}>
@@ -773,11 +784,14 @@ export default function ModerasiAdminPage() {
                       <div className={styles.queueItemLeft}>
                         <div className={styles.queueThumbWrap}>
                           <Image
-                            src={item.image}
+                            src={item.image || "/cafe.jpg"}
                             alt={item.cafeName}
                             fill
                             sizes="46px"
                             className={styles.queueThumb}
+                            unoptimized={Boolean(
+                              item.image?.startsWith("https://")
+                            )}
                           />
                         </div>
                         <div>
@@ -832,7 +846,7 @@ export default function ModerasiAdminPage() {
           <span>💬</span>
           <span>Ulasan</span>
         </Link>
-        <Link href="/kafe/kedai-sela/ulas" className={styles.bottomNavItem}>
+        <Link href="/kafe/qalu-coffee/ulas" className={styles.bottomNavItem}>
           <span>✎</span>
           <span>Tulis</span>
         </Link>

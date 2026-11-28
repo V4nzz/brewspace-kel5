@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import styles from "./page.module.css";
 
 interface UserSession {
-  id: number | string;
+  id: string;
   name: string;
   role: "user" | "admin";
 }
@@ -23,6 +23,7 @@ interface MyReviewItem {
   date: string;
   status: ReviewStatus;
   text: string;
+  facilities?: string[];
   image?: string;
   imageCaption?: string;
   readersCount?: number;
@@ -36,62 +37,64 @@ export default function UlasanSayaPage() {
   const [reviews, setReviews] = useState<MyReviewItem[]>([]);
   const [isLoadingReviews, setIsLoadingReviews] = useState(true);
   const [reviewsError, setReviewsError] = useState<string | null>(null);
-  const [activeFilter, setActiveFilter] = useState<"all" | ReviewStatus>("all");
   const [reloadKey, setReloadKey] = useState(0);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editRating, setEditRating] = useState<number>(5);
-  const [editText, setEditText] = useState<string>("");
-  const [editError, setEditError] = useState<string | null>(null);
-  const [isSubmittingEdit, setIsSubmittingEdit] = useState(false);
+
+  const [activeFilter, setActiveFilter] = useState<"all" | ReviewStatus>("all");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
+    let active = true;
 
-    const verifySession = async () => {
+    const verifyAuth = async () => {
       try {
         const res = await fetch("/api/auth/me", { credentials: "include" });
-        if (!res.ok) {
+        if (!active) return;
+
+        if (res.status === 401 || !res.ok) {
           if (typeof window !== "undefined") {
             localStorage.removeItem("brewspace_user");
           }
-          if (!cancelled) {
-            router.replace("/login?next=/ulasan-saya");
-          }
-          return;
-        }
-
-        const data = await res.json().catch(() => null);
-        if (!data?.user) {
-          if (!cancelled) {
-            router.replace("/login?next=/ulasan-saya");
-          }
-          return;
-        }
-
-        if (!cancelled) {
-          setUser(data.user);
-          if (typeof window !== "undefined") {
-            localStorage.setItem("brewspace_user", JSON.stringify(data.user));
-          }
-          setCheckingAuth(false);
-        }
-      } catch {
-        if (!cancelled) {
           router.replace("/login?next=/ulasan-saya");
+          return;
+        }
+
+        const json = await res.json().catch(() => ({}));
+        if (!json?.user) {
+          router.replace("/login?next=/ulasan-saya");
+          return;
+        }
+
+        const sessionUser: UserSession = {
+          id: String(json.user.id),
+          name: json.user.name,
+          role: json.user.role,
+        };
+        setUser(sessionUser);
+        if (typeof window !== "undefined") {
+          localStorage.setItem("brewspace_user", JSON.stringify(sessionUser));
+        }
+        setCheckingAuth(false);
+      } catch {
+        if (active) {
+          setCheckingAuth(false);
+          setReviewsError(
+            "Tidak dapat terhubung ke server untuk memverifikasi sesi."
+          );
+          setIsLoadingReviews(false);
         }
       }
     };
 
-    verifySession();
+    verifyAuth();
     return () => {
-      cancelled = true;
+      active = false;
     };
   }, [router]);
 
   useEffect(() => {
-    if (checkingAuth) return;
+    if (checkingAuth || !user) return;
 
     let cancelled = false;
 
@@ -122,7 +125,7 @@ export default function UlasanSayaPage() {
           return;
         }
 
-        const list = Array.isArray(json)
+        const list: MyReviewItem[] = Array.isArray(json)
           ? json
           : Array.isArray(json?.data)
             ? json.data
@@ -148,7 +151,7 @@ export default function UlasanSayaPage() {
     return () => {
       cancelled = true;
     };
-  }, [checkingAuth, reloadKey, router]);
+  }, [checkingAuth, user, reloadKey, router]);
 
   const handleRetryLoad = () => {
     setIsLoadingReviews(true);
@@ -173,85 +176,9 @@ export default function UlasanSayaPage() {
     }
   };
 
-  const startEdit = (item: MyReviewItem) => {
-    if (item.status === "published") return;
-    setActionNotice(null);
-    setEditError(null);
-    setEditingId(item.id);
-    setEditRating(item.rating);
-    setEditText(item.text);
-  };
-
-  const cancelEdit = () => {
-    setEditingId(null);
-    setEditError(null);
-  };
-
-  const handleSaveEdit = async (reviewId: string) => {
-    const trimmed = editText.trim();
-    if (trimmed.length < 20) {
-      setEditError("Teks ulasan minimal 20 karakter.");
-      return;
-    }
-
-    setIsSubmittingEdit(true);
-    setEditError(null);
-
-    try {
-      const res = await fetch(`/api/reviews/${encodeURIComponent(reviewId)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          rating: editRating,
-          text: trimmed,
-          facilities: [],
-        }),
-      });
-
-      const json = await res.json().catch(() => ({}));
-
-      if (!res.ok) {
-        setEditError(
-          json?.error?.message ||
-            json?.message ||
-            "Gagal memperbarui ulasan. Coba lagi."
-        );
-        return;
-      }
-
-      setReviews((prev) =>
-        prev.map((r) =>
-          r.id === reviewId
-            ? {
-                ...r,
-                rating: editRating,
-                text: trimmed,
-                status: "pending",
-                rejectionReason: undefined,
-              }
-            : r
-        )
-      );
-      setEditingId(null);
-      setActionNotice(
-        "Ulasan berhasil diperbarui dan diajukan ulang untuk moderasi admin."
-      );
-    } catch {
-      setEditError("Terjadi gangguan jaringan saat menyimpan perubahan.");
-    } finally {
-      setIsSubmittingEdit(false);
-    }
-  };
-
-  const handleDeleteReview = async (reviewId: string, cafeName: string) => {
-    const confirmed = window.confirm(
-      `Yakin ingin menghapus ulasan untuk "${cafeName}"? Tindakan ini tidak dapat dibatalkan.`
-    );
-    if (!confirmed) return;
-
+  const handleDeleteReview = async (reviewId: string) => {
     setDeletingId(reviewId);
-    setActionNotice(null);
+    setDeleteError(null);
 
     try {
       const res = await fetch(`/api/reviews/${encodeURIComponent(reviewId)}`, {
@@ -259,24 +186,28 @@ export default function UlasanSayaPage() {
         credentials: "include",
       });
 
-      const json = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        if (typeof window !== "undefined") {
+          localStorage.removeItem("brewspace_user");
+        }
+        router.replace("/login?next=/ulasan-saya");
+        return;
+      }
 
       if (!res.ok) {
-        window.alert(
-          json?.error?.message ||
-            json?.message ||
-            "Gagal menghapus ulasan."
+        const errJson = await res.json().catch(() => ({}));
+        setDeleteError(
+          errJson?.error?.message ||
+            errJson?.message ||
+            `Gagal menghapus ulasan (Kode ${res.status}).`
         );
         return;
       }
 
       setReviews((prev) => prev.filter((r) => r.id !== reviewId));
-      if (editingId === reviewId) {
-        setEditingId(null);
-      }
-      setActionNotice(`Ulasan untuk "${cafeName}" berhasil dihapus.`);
+      setConfirmDeleteId(null);
     } catch {
-      window.alert("Terjadi gangguan jaringan saat menghapus ulasan.");
+      setDeleteError("Tidak dapat terhubung ke server saat menghapus ulasan.");
     } finally {
       setDeletingId(null);
     }
@@ -382,39 +313,6 @@ export default function UlasanSayaPage() {
           </p>
         </section>
 
-        {actionNotice && (
-          <div
-            className="zine-card"
-            role="status"
-            style={{
-              padding: "14px 18px",
-              marginBottom: "18px",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: "12px",
-              background: "#FFF8D6",
-            }}
-          >
-            <span style={{ fontWeight: 700, fontSize: "0.92rem" }}>
-              ✓ {actionNotice}
-            </span>
-            <button
-              type="button"
-              onClick={() => setActionNotice(null)}
-              style={{
-                background: "transparent",
-                border: "none",
-                fontWeight: 800,
-                cursor: "pointer",
-              }}
-              aria-label="Tutup notifikasi"
-            >
-              ✕
-            </button>
-          </div>
-        )}
-
         <section
           className={styles.statsGrid}
           aria-label="Ringkasan status ulasan"
@@ -493,9 +391,15 @@ export default function UlasanSayaPage() {
           </button>
         </div>
 
+        {deleteError && (
+          <div className={styles.actionError} role="alert">
+            {deleteError}
+          </div>
+        )}
+
         {isLoadingReviews ? (
           <section className={styles.ctaCard} aria-label="Memuat ulasan">
-            <div className={styles.ctaIcon}>⏳</div>
+            <div className={styles.ctaIcon}>☕</div>
             <h2 className={styles.ctaTitle}>Memuat Ulasan Kamu...</h2>
             <p className={styles.ctaDesc}>
               Sedang mengambil arsip ulasan terbaru dari server BrewSpace.
@@ -548,288 +452,175 @@ export default function UlasanSayaPage() {
           </section>
         ) : (
           <section className={styles.reviewList}>
-            {filteredReviews.map((item) => {
-              const isEditing = editingId === item.id;
-              const isDeleting = deletingId === item.id;
-
-              return (
-                <article
-                  key={item.id}
-                  className={`zine-card ${styles.reviewCard}`}
-                >
-                  <div className={styles.cardTop}>
-                    <div>
-                      <div className={styles.locationText}>
-                        📍 {item.location}
-                      </div>
-                      <h2 className={styles.cafeName}>{item.cafeName}</h2>
+            {filteredReviews.map((item) => (
+              <article
+                key={item.id}
+                className={`zine-card ${styles.reviewCard}`}
+              >
+                <div className={styles.cardTop}>
+                  <div>
+                    <div className={styles.locationText}>
+                      📍 {item.location}
                     </div>
-
-                    {item.status === "pending" && (
-                      <span
-                        className={`${styles.statusBadge} ${styles.statusPending}`}
-                      >
-                        Menunggu moderasi
-                      </span>
-                    )}
-                    {item.status === "published" && (
-                      <span
-                        className={`${styles.statusBadge} ${styles.statusPublished}`}
-                      >
-                        Dipublikasikan
-                      </span>
-                    )}
-                    {item.status === "rejected" && (
-                      <span
-                        className={`${styles.statusBadge} ${styles.statusRejected}`}
-                      >
-                        Ditolak
-                      </span>
-                    )}
+                    <h2 className={styles.cafeName}>{item.cafeName}</h2>
                   </div>
 
-                  <div className={styles.metaBar}>
-                    <div>
-                      <span className={styles.starsPill}>
-                        {"★".repeat(item.rating)}
-                        {"☆".repeat(5 - item.rating)}
-                      </span>
-                      <span>{item.rating.toFixed(1)}</span>
-                    </div>
-                    <span>{item.date}</span>
-                  </div>
-
-                  {item.image && (
-                    <div className={styles.photoWrap}>
-                      <Image
-                        src={item.image}
-                        alt={`Foto ulasan ${item.cafeName}`}
-                        fill
-                        sizes="(max-width: 820px) 100vw, 760px"
-                        className={styles.photoImg}
-                      />
-                      {item.imageCaption && (
-                        <span
-                          className={
-                            item.status === "published"
-                              ? styles.photoBadgeBlue
-                              : styles.photoCaption
-                          }
-                        >
-                          {item.imageCaption}
-                        </span>
-                      )}
-                    </div>
-                  )}
-
-                  {isEditing ? (
-                    <div
-                      style={{
-                        border: "2px solid #111",
-                        padding: "16px",
-                        background: "#FFFDF7",
-                        marginTop: "10px",
-                      }}
+                  {item.status === "pending" && (
+                    <span
+                      className={`${styles.statusBadge} ${styles.statusPending}`}
                     >
-                      <div style={{ marginBottom: "12px" }}>
-                        <label
-                          style={{
-                            display: "block",
-                            fontWeight: 800,
-                            fontSize: "0.85rem",
-                            marginBottom: "6px",
-                          }}
-                        >
-                          Rating Baru:
-                        </label>
-                        <div style={{ display: "flex", gap: "6px" }}>
-                          {[1, 2, 3, 4, 5].map((star) => (
-                            <button
-                              key={star}
-                              type="button"
-                              onClick={() => setEditRating(star)}
-                              style={{
-                                border: "2px solid #111",
-                                padding: "4px 10px",
-                                fontWeight: 800,
-                                cursor: "pointer",
-                                background:
-                                  star <= editRating ? "#FFE34D" : "#FFF",
-                              }}
-                            >
-                              ★ {star}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div style={{ marginBottom: "12px" }}>
-                        <label
-                          htmlFor={`edit-text-${item.id}`}
-                          style={{
-                            display: "block",
-                            fontWeight: 800,
-                            fontSize: "0.85rem",
-                            marginBottom: "6px",
-                          }}
-                        >
-                          Isi Ulasan (minimal 20 karakter):
-                        </label>
-                        <textarea
-                          id={`edit-text-${item.id}`}
-                          rows={4}
-                          value={editText}
-                          onChange={(e) => setEditText(e.target.value)}
-                          style={{
-                            width: "100%",
-                            padding: "10px",
-                            border: "2px solid #111",
-                            fontFamily: "inherit",
-                            fontSize: "0.95rem",
-                          }}
-                        />
-                      </div>
-
-                      {editError && (
-                        <p
-                          role="alert"
-                          style={{
-                            color: "#C62828",
-                            fontWeight: 700,
-                            fontSize: "0.85rem",
-                            marginBottom: "10px",
-                          }}
-                        >
-                          ⚠ {editError}
-                        </p>
-                      )}
-
-                      <div
-                        style={{
-                          display: "flex",
-                          gap: "10px",
-                          flexWrap: "wrap",
-                        }}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => handleSaveEdit(item.id)}
-                          disabled={isSubmittingEdit}
-                          className="zine-sticker"
-                          style={{
-                            cursor: isSubmittingEdit ? "wait" : "pointer",
-                            background: "#2448E8",
-                            color: "#FFF",
-                          }}
-                        >
-                          {isSubmittingEdit
-                            ? "Menyimpan..."
-                            : "Simpan & Ajukan Ulang"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={cancelEdit}
-                          disabled={isSubmittingEdit}
-                          className="zine-sticker"
-                          style={{ cursor: "pointer" }}
-                        >
-                          Batal
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      {item.status === "published" ? (
-                        <>
-                          <div
-                            className={`zine-quote ${styles.publishedQuote}`}
-                          >
-                            “{item.text}”
-                          </div>
-                          <div className={styles.cardFooter}>
-                            <span>👁 {item.readersCount ?? 0} Pembaca</span>
-                            <Link
-                              href={`/kafe/${item.cafeId}`}
-                              className={styles.publicLink}
-                            >
-                              Lihat di Halaman Kafe →
-                            </Link>
-                          </div>
-                        </>
-                      ) : item.status === "pending" ? (
-                        <>
-                          <p className={styles.reviewText}>“{item.text}”</p>
-                          <div className={styles.editorialNote}>
-                            <div className={styles.editorialNoteTitle}>
-                              ⏳ Catatan Meja Redaksi
-                            </div>
-                            <p>
-                              Sedang dalam antrian kurator redaksi. Estimasi
-                              verifikasi &lt; 24 jam.
-                            </p>
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <p className={styles.reviewTextRejected}>
-                            “{item.text}”
-                          </p>
-                          {item.rejectionReason && (
-                            <div className={styles.rejectBox}>
-                              <div className={styles.rejectTitle}>
-                                ⚠ Stempel Kurator: Alasan Penolakan
-                              </div>
-                              <p>{item.rejectionReason}</p>
-                            </div>
-                          )}
-                        </>
-                      )}
-
-                      <div
-                        style={{
-                          display: "flex",
-                          gap: "10px",
-                          marginTop: "14px",
-                          paddingTop: "12px",
-                          borderTop: "1.5px dashed #111",
-                          flexWrap: "wrap",
-                        }}
-                      >
-                        {item.status !== "published" && (
-                          <button
-                            type="button"
-                            onClick={() => startEdit(item)}
-                            disabled={isDeleting}
-                            className="zine-sticker"
-                            style={{ cursor: "pointer" }}
-                          >
-                            ✎{" "}
-                            {item.status === "rejected"
-                              ? "Edit & Ajukan Ulang"
-                              : "Edit Ulasan"}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleDeleteReview(item.id, item.cafeName)
-                          }
-                          disabled={isDeleting}
-                          className="zine-sticker"
-                          style={{
-                            cursor: isDeleting ? "wait" : "pointer",
-                            background: "#FFE5E5",
-                            color: "#9B1C1C",
-                          }}
-                        >
-                          {isDeleting ? "Menghapus..." : "🗑 Hapus"}
-                        </button>
-                      </div>
-                    </>
+                      Menunggu moderasi
+                    </span>
                   )}
-                </article>
-              );
-            })}
+                  {item.status === "published" && (
+                    <span
+                      className={`${styles.statusBadge} ${styles.statusPublished}`}
+                    >
+                      Dipublikasikan
+                    </span>
+                  )}
+                  {item.status === "rejected" && (
+                    <span
+                      className={`${styles.statusBadge} ${styles.statusRejected}`}
+                    >
+                      Ditolak
+                    </span>
+                  )}
+                </div>
+
+                <div className={styles.metaBar}>
+                  <div>
+                    <span className={styles.starsPill}>
+                      {"★".repeat(item.rating)}
+                      {"☆".repeat(5 - item.rating)}
+                    </span>
+                    <span>{item.rating.toFixed(1)}</span>
+                  </div>
+                  <span>{item.date}</span>
+                </div>
+
+                {item.image && (
+                  <div className={styles.photoWrap}>
+                    <Image
+                      src={item.image}
+                      alt={`Foto ulasan ${item.cafeName}`}
+                      fill
+                      sizes="(max-width: 820px) 100vw, 760px"
+                      className={styles.photoImg}
+                      unoptimized={Boolean(item.image?.startsWith("https://"))}
+                    />
+                    {item.imageCaption && (
+                      <span
+                        className={
+                          item.status === "published"
+                            ? styles.photoBadgeBlue
+                            : styles.photoCaption
+                        }
+                      >
+                        {item.imageCaption}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {item.facilities && item.facilities.length > 0 && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                    {item.facilities.map((fac) => (
+                      <span key={fac} className="zine-sticker">
+                        {fac}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {item.status === "published" ? (
+                  <>
+                    <div className={`zine-quote ${styles.publishedQuote}`}>
+                      “{item.text}”
+                    </div>
+                    <div className={styles.cardFooter}>
+                      <span>✓ Tayang di Halaman Kafe</span>
+                      <Link
+                        href={`/kafe/${item.cafeId}`}
+                        className={styles.publicLink}
+                      >
+                        Lihat di Halaman Kafe →
+                      </Link>
+                    </div>
+                  </>
+                ) : item.status === "pending" ? (
+                  <>
+                    <p className={styles.reviewText}>“{item.text}”</p>
+                    <div className={styles.editorialNote}>
+                      <div className={styles.editorialNoteTitle}>
+                        ℹ Catatan Meja Redaksi
+                      </div>
+                      <p>
+                        Sedang dalam antrian kurator redaksi. Estimasi
+                        verifikasi &lt; 24 jam.
+                      </p>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className={styles.reviewTextRejected}>“{item.text}”</p>
+                    {item.rejectionReason && (
+                      <div className={styles.rejectBox}>
+                        <div className={styles.rejectTitle}>
+                          ⊗ Stempel Kurator: Alasan Penolakan
+                        </div>
+                        <p>{item.rejectionReason}</p>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                <div className={styles.cardActions}>
+                  {item.status !== "published" && (
+                    <Link
+                      href={`/kafe/${item.cafeId}/ulas?edit=${encodeURIComponent(item.id)}`}
+                      className={styles.reapplyBtn}
+                    >
+                      {item.status === "rejected"
+                        ? "✎ Edit & Ajukan Ulang"
+                        : "✎ Edit Ulasan"}
+                    </Link>
+                  )}
+
+                  {confirmDeleteId === item.id ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteReview(item.id)}
+                        disabled={deletingId === item.id}
+                        className={styles.deleteConfirmBtn}
+                      >
+                        {deletingId === item.id ? "Menghapus..." : "Yakin Hapus?"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        disabled={deletingId === item.id}
+                        className={styles.reapplyBtn}
+                      >
+                        Batal
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmDeleteId(item.id);
+                        setDeleteError(null);
+                      }}
+                      className={styles.deleteBtn}
+                    >
+                      🗑 Hapus
+                    </button>
+                  )}
+                </div>
+              </article>
+            ))}
           </section>
         )}
 
@@ -858,7 +649,7 @@ export default function UlasanSayaPage() {
           <span>💬</span>
           <span>Ulasan</span>
         </Link>
-        <Link href="/kafe/kedai-sela/ulas" className={styles.bottomNavItem}>
+        <Link href="/" className={styles.bottomNavItem}>
           <span>✎</span>
           <span>Tulis</span>
         </Link>

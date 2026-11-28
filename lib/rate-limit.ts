@@ -1,38 +1,114 @@
-// lib/rate-limit.ts
+import 'server-only';
+import { NextRequest, NextResponse } from 'next/server';
 
 interface RateLimitStore {
   count: number;
   startTime: number;
+  windowMs: number;
 }
 
-const loginAttempts = new Map<string, RateLimitStore>();
+export interface RateLimitOptions {
+  windowMs?: number;
+  maxAttempts?: number;
+}
 
-export function checkRateLimit(ip: string): {
+export interface RateLimitResult {
   success: boolean;
   remaining: number;
-} {
+  retryAfterSeconds: number;
+}
+
+const DEFAULT_WINDOW_MS = 60 * 1000;
+const DEFAULT_MAX_ATTEMPTS = 5;
+const PRUNE_THRESHOLD = 500;
+
+const rateLimitAttempts = new Map<string, RateLimitStore>();
+
+function pruneExpiredEntries(now: number): void {
+  if (rateLimitAttempts.size <= PRUNE_THRESHOLD) {
+    return;
+  }
+  for (const [key, entry] of rateLimitAttempts) {
+    if (now - entry.startTime > entry.windowMs) {
+      rateLimitAttempts.delete(key);
+    }
+  }
+}
+
+/**
+ * Extracts best-effort client IP from request headers.
+ */
+export function getClientIp(req: NextRequest): string {
+  return (
+    req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+    req.headers.get('x-real-ip')?.trim() ||
+    '127.0.0.1'
+  );
+}
+
+/**
+ * Fixed-window in-memory rate limiter keyed by namespace + client identifier.
+ * Note: In multi-instance serverless deployments, each instance maintains its own store.
+ */
+export function checkRateLimit(
+  key: string,
+  options: RateLimitOptions = {}
+): RateLimitResult {
   const now = Date.now();
-  const windowMs = 60 * 1000; // Jendela waktu 1 menit
-  const maxAttempts = 5; // Batas maksimal percobaan SUKSES/VALID sebelum diblokir (artinya percobaan ke-6 gagal/dibatasi)
+  const windowMs = options.windowMs ?? DEFAULT_WINDOW_MS;
+  const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
 
-  if (!loginAttempts.has(ip)) {
-    loginAttempts.set(ip, { count: 1, startTime: now });
-    return { success: true, remaining: maxAttempts - 1 };
+  pruneExpiredEntries(now);
+
+  const existing = rateLimitAttempts.get(key);
+  if (!existing || now - existing.startTime > existing.windowMs) {
+    rateLimitAttempts.set(key, { count: 1, startTime: now, windowMs });
+    return {
+      success: true,
+      remaining: Math.max(0, maxAttempts - 1),
+      retryAfterSeconds: 0,
+    };
   }
 
-  const data = loginAttempts.get(ip)!;
-
-  // Reset jika sudah melewati 1 menit
-  if (now - data.startTime > windowMs) {
-    loginAttempts.set(ip, { count: 1, startTime: now });
-    return { success: true, remaining: maxAttempts - 1 };
+  if (existing.count >= maxAttempts) {
+    const retryAfterSeconds = Math.max(
+      1,
+      Math.ceil((existing.startTime + existing.windowMs - now) / 1000)
+    );
+    return {
+      success: false,
+      remaining: 0,
+      retryAfterSeconds,
+    };
   }
 
-  // Jika sudah mencapai batas (5 kali, maka ke-6 akan ditolak)
-  if (data.count >= maxAttempts) {
-    return { success: false, remaining: 0 };
-  }
+  existing.count += 1;
+  return {
+    success: true,
+    remaining: Math.max(0, maxAttempts - existing.count),
+    retryAfterSeconds: 0,
+  };
+}
 
-  data.count += 1;
-  return { success: true, remaining: maxAttempts - data.count };
+/**
+ * Builds a standard 429 Too Many Requests response with Retry-After header.
+ */
+export function rateLimitResponse(
+  retryAfterSeconds: number,
+  message = 'Terlalu banyak permintaan. Silakan coba lagi setelah beberapa saat.'
+): NextResponse {
+  return NextResponse.json(
+    {
+      error: {
+        code: 'TOO_MANY_REQUESTS',
+        message,
+      },
+    },
+    {
+      status: 429,
+      headers: {
+        'Retry-After': String(retryAfterSeconds),
+      },
+    }
+  );
 }

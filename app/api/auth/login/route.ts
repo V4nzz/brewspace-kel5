@@ -6,79 +6,50 @@ import {
   hashSessionToken,
   SESSION_COOKIE_NAME,
   SESSION_INACTIVITY_LIMIT_MINUTES,
+  verifySameOrigin,
 } from "@/lib/auth";
 import { recordAuditLog } from "@/lib/audit";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
 
 interface LoginRequestBody {
+  identifier?: string;
   username?: string;
+  email?: string;
   password?: string;
 }
 
-// ==========================================
-// 1. MODUL RATE LIMITER (In-Memory Sederhana)
-// ==========================================
-interface RateLimitStore {
-  count: number;
-  startTime: number;
-}
-
-const loginAttempts = new Map<string, RateLimitStore>();
-
-function checkRateLimit(ip: string): boolean {
-  const now = Date.now();
-  const windowMs = 60 * 1000; // Jendela waktu 1 menit
-  const maxAttempts = 5; // Maksimal 5 percobaan berhasil/gagal, percobaan ke-6 diblokir
-
-  if (!loginAttempts.has(ip)) {
-    loginAttempts.set(ip, { count: 1, startTime: now });
-    return true;
-  }
-
-  const data = loginAttempts.get(ip)!;
-
-  // Reset jika sudah lewat 1 menit
-  if (now - data.startTime > windowMs) {
-    loginAttempts.set(ip, { count: 1, startTime: now });
-    return true;
-  }
-
-  // Jika sudah mencapai batas, tolak
-  if (data.count >= maxAttempts) {
-    return false;
-  }
-
-  data.count += 1;
-  return true;
-}
-
 export async function POST(req: NextRequest) {
+  const csrfError = verifySameOrigin(req);
+  if (csrfError) return csrfError;
+
   // Read IP address and User Agent first (dibutuhkan untuk rate limit & audit log)
-  const ipAddress =
-    req.headers.get("x-forwarded-for")?.split(",")[0].trim() ||
-    req.headers.get("x-real-ip") ||
-    "127.0.0.1";
+  const ipAddress = getClientIp(req);
   const userAgent = req.headers.get("user-agent") || null;
 
-  // ==========================================
-  // 2. CEK RATE LIMIT SEBELUM PROSES LOGIN
-  // ==========================================
-  if (!checkRateLimit(ipAddress)) {
-    return NextResponse.json(
-      {
-        error: {
-          code: "TOO_MANY_REQUESTS",
-          message:
-            "Terlalu banyak percobaan login. Silakan coba lagi setelah 1 menit.",
-        },
-      },
-      { status: 429 }, // 429 Too Many Requests
+  // Enforce login rate limit before touching password hashing or database
+  const rateLimit = checkRateLimit(`login:${ipAddress}`, {
+    windowMs: 60 * 1000,
+    maxAttempts: 5,
+  });
+  if (!rateLimit.success) {
+    return rateLimitResponse(
+      rateLimit.retryAfterSeconds,
+      "Terlalu banyak percobaan login. Silakan coba lagi setelah 1 menit.",
     );
   }
 
   let body: LoginRequestBody;
 
   try {
-    body = await req.json();
+    const parsed = await req.json();
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("Invalid JSON object");
+    }
+    body = parsed as LoginRequestBody;
   } catch {
     return NextResponse.json(
       {
@@ -91,12 +62,19 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { username, password } = body;
+  const rawIdentifier =
+    typeof body.identifier === "string" && body.identifier.trim()
+      ? body.identifier
+      : typeof body.username === "string" && body.username.trim()
+        ? body.username
+        : typeof body.email === "string"
+          ? body.email
+          : "";
+  const { password } = body;
 
   // Validation: check empty/invalid type
   if (
-    !username ||
-    typeof username !== "string" ||
+    !rawIdentifier.trim() ||
     !password ||
     typeof password !== "string"
   ) {
@@ -111,23 +89,23 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const sanitizedUsername = username.trim();
+  const sanitizedIdentifier = rawIdentifier.trim();
 
   try {
-    // 1. Fetch user by username from auth_app.users
+    // 1. Fetch user by username or email from auth_app.users
     const userResult = await query(
       `SELECT id, username, name, email, password_hash, role, is_active 
        FROM auth_app.users 
-       WHERE username = $1 
+       WHERE username = $1 OR email = LOWER($1) 
        LIMIT 1;`,
-      [sanitizedUsername],
+      [sanitizedIdentifier],
     );
 
     // If user does not exist -> record LOGIN_FAILED & return 401
     if (userResult.rowCount === 0) {
       await recordAuditLog({
         userId: null,
-        identifier: sanitizedUsername,
+        identifier: sanitizedIdentifier,
         action: "LOGIN_FAILED",
         ipAddress,
         userAgent,
@@ -150,7 +128,7 @@ export async function POST(req: NextRequest) {
     if (!user.is_active) {
       await recordAuditLog({
         userId: user.id,
-        identifier: sanitizedUsername,
+        identifier: sanitizedIdentifier,
         action: "LOGIN_FAILED",
         ipAddress,
         userAgent,
@@ -172,7 +150,7 @@ export async function POST(req: NextRequest) {
     if (!isPasswordValid) {
       await recordAuditLog({
         userId: user.id,
-        identifier: sanitizedUsername,
+        identifier: sanitizedIdentifier,
         action: "LOGIN_FAILED",
         ipAddress,
         userAgent,
@@ -193,11 +171,19 @@ export async function POST(req: NextRequest) {
     const rawToken = generateSessionToken();
     const tokenHash = hashSessionToken(rawToken);
 
-    // Insert session into auth_app.sessions (30 minutes initial inactivity limit)
+    // Clean up expired sessions opportunistically and insert new session
+    await query(`DELETE FROM auth_app.sessions WHERE expires_at <= NOW();`);
+
     await query(
       `INSERT INTO auth_app.sessions (user_id, token_hash, ip_address, user_agent, expires_at)
-       VALUES ($1, $2, $3, $4, NOW() + INTERVAL '${SESSION_INACTIVITY_LIMIT_MINUTES} minutes');`,
-      [user.id, tokenHash, ipAddress, userAgent],
+       VALUES ($1, $2, $3, $4, NOW() + make_interval(mins => $5));`,
+      [
+        user.id,
+        tokenHash,
+        ipAddress,
+        userAgent,
+        SESSION_INACTIVITY_LIMIT_MINUTES,
+      ],
     );
 
     // Record LOGIN_SUCCESS audit trail (no password or token stored)

@@ -7,7 +7,7 @@ import { useParams } from "next/navigation";
 import styles from "./page.module.css";
 
 interface UserSession {
-  id: number | string;
+  id: string;
   name: string;
   role: "user" | "admin";
 }
@@ -21,16 +21,31 @@ interface PublicReview {
   rating: number;
   text: string;
   tags: string[];
+  highlightTag?: string;
 }
 
-interface CafeDetailApi {
+interface CafeDetail {
   id: string;
   name: string;
   area: string;
+  areaBadge: string;
+  subtitle: string;
+  image: string;
   address: string;
   openUntil: string;
-  image: string;
+  hours: string;
+  priceRange: string;
+  crowdStatus: string;
+  recommendPct: string;
+  rating: number;
+  reviewCount: number;
   facilities: string[];
+  highlightFacility: string;
+  editorialQuote: {
+    text: string;
+    author: string;
+  } | null;
+  mapsQuery: string;
   featured: boolean;
   reviews: PublicReview[];
 }
@@ -45,53 +60,63 @@ function DetailKafeContent() {
   const cafeId = typeof params?.id === "string" ? params.id.trim() : "";
 
   const [user, setUser] = useState<UserSession | null>(null);
-  const [hasReviewedCafe, setHasReviewedCafe] = useState<boolean>(false);
-  const [cafe, setCafe] = useState<CafeDetailApi | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(Boolean(cafeId));
-  const [errorMsg, setErrorMsg] = useState<string | null>(
-    cafeId ? null : "ID kafe tidak ditemukan."
-  );
-  const [isNotFound, setIsNotFound] = useState<boolean>(!cafeId);
-  const [reloadKey, setReloadKey] = useState<number>(0);
+  const [alreadyReviewed, setAlreadyReviewed] = useState(false);
+  const [cafe, setCafe] = useState<CafeDetail | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
-    let cancelled = false;
+    let active = true;
 
     const fetchSessionAndReviewStatus = async () => {
       try {
         const res = await fetch("/api/auth/me", { credentials: "include" });
-        if (!res.ok || cancelled) return;
+        if (!active) return;
 
-        const data = await res.json().catch(() => null);
-        if (!data?.user || cancelled) return;
+        if (!res.ok) {
+          if (typeof window !== "undefined") {
+            localStorage.removeItem("brewspace_user");
+          }
+          setUser(null);
+          setAlreadyReviewed(false);
+          return;
+        }
 
-        setUser(data.user);
+        const data = await res.json().catch(() => ({}));
+        if (!active) return;
 
-        if (!cafeId) return;
+        if (data?.user) {
+          setUser({
+            id: String(data.user.id),
+            name: data.user.name,
+            role: data.user.role,
+          });
 
-        const myRes = await fetch("/api/reviews/me", {
-          credentials: "include",
-        });
-        if (!myRes.ok || cancelled) return;
-
-        const myJson = await myRes.json().catch(() => ({}));
-        const list: MyReviewSummary[] = Array.isArray(myJson)
-          ? myJson
-          : Array.isArray(myJson?.data)
-            ? myJson.data
-            : [];
-
-        const alreadyReviewed = list.some((r) => r.cafeId === cafeId);
-        if (!cancelled) {
-          setHasReviewedCafe(alreadyReviewed);
+          if (cafeId) {
+            const myRes = await fetch("/api/reviews/me", {
+              credentials: "include",
+            });
+            if (active && myRes.ok) {
+              const myJson = await myRes.json().catch(() => ({}));
+              const list: MyReviewSummary[] = Array.isArray(myJson)
+                ? myJson
+                : Array.isArray(myJson?.data)
+                  ? myJson.data
+                  : [];
+              setAlreadyReviewed(list.some((item) => item.cafeId === cafeId));
+            }
+          }
         }
       } catch {
+        // Tetap tampil sebagai Guest
       }
     };
 
     fetchSessionAndReviewStatus();
     return () => {
-      cancelled = true;
+      active = false;
     };
   }, [cafeId]);
 
@@ -106,33 +131,40 @@ function DetailKafeContent() {
           credentials: "include",
         });
 
-        const json = await res.json().catch(() => null);
+        if (cancelled) return;
+
+        if (res.status === 404 || res.status === 400) {
+          setNotFound(true);
+          setCafe(null);
+          return;
+        }
+
+        const json = await res.json().catch(() => ({}));
         if (cancelled) return;
 
         if (!res.ok) {
-          if (res.status === 404 || res.status === 400) {
-            setIsNotFound(true);
-          }
           setErrorMsg(
-            json?.error?.message || "Gagal memuat detail kafe dari server."
+            json?.error?.message ||
+              json?.message ||
+              `Gagal memuat detail kafe (Kode ${res.status}).`
           );
           setCafe(null);
           return;
         }
 
-        const detail: CafeDetailApi | null = json?.data ?? null;
-        if (!detail) {
-          setIsNotFound(true);
-          setErrorMsg("Data kafe tidak ditemukan.");
+        if (!json?.data) {
+          setNotFound(true);
           setCafe(null);
           return;
         }
 
-        setCafe(detail);
+        setCafe(json.data as CafeDetail);
+        setNotFound(false);
+        setErrorMsg(null);
       } catch {
         if (!cancelled) {
           setErrorMsg(
-            "Terjadi gangguan jaringan. Periksa koneksi lalu coba lagi."
+            "Tidak dapat terhubung ke server. Periksa koneksi internetmu lalu coba lagi."
           );
           setCafe(null);
         }
@@ -151,12 +183,12 @@ function DetailKafeContent() {
 
   const handleRetry = () => {
     setIsLoading(true);
+    setNotFound(false);
     setErrorMsg(null);
-    setIsNotFound(false);
     setReloadKey((prev) => prev + 1);
   };
 
-  if (isLoading) {
+  if (cafeId && isLoading) {
     return (
       <div className={styles.page}>
         <header className={styles.header}>
@@ -169,28 +201,27 @@ function DetailKafeContent() {
               >
                 ←
               </Link>
-              <span className={styles.headerTitle}>BREWSPACE • DETAIL KAFE</span>
+              <span className={styles.headerTitle}>
+                BREWSPACE • DETAIL KAFE
+              </span>
             </div>
           </div>
         </header>
         <main className={styles.main}>
           <div
             className="zine-card"
-            style={{ padding: "32px", textAlign: "center" }}
+            style={{ padding: "28px 24px", textAlign: "center" }}
           >
-            <p style={{ fontWeight: 700, marginBottom: "8px" }}>
-              Memuat detail kafe...
-            </p>
-            <p style={{ fontSize: "0.9rem", opacity: 0.75 }}>
-              Mengambil informasi kedai dan ulasan terverifikasi dari server.
-            </p>
+            <p style={{ fontWeight: 800 }}>Memuat detail kafe...</p>
           </div>
         </main>
       </div>
     );
   }
 
-  if (errorMsg || !cafe) {
+  if (!cafeId || notFound || !cafe) {
+    const isNotFoundState = !cafeId || notFound;
+
     return (
       <div className={styles.page}>
         <header className={styles.header}>
@@ -203,38 +234,63 @@ function DetailKafeContent() {
               >
                 ←
               </Link>
-              <span className={styles.headerTitle}>BREWSPACE • DETAIL KAFE</span>
+              <span className={styles.headerTitle}>
+                BREWSPACE • DETAIL KAFE
+              </span>
             </div>
           </div>
         </header>
         <main className={styles.main}>
           <div
             className="zine-card"
-            style={{ padding: "32px", textAlign: "center" }}
+            style={{
+              padding: "32px 24px",
+              textAlign: "center",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: "12px",
+            }}
           >
-            <h1 style={{ fontSize: "1.4rem", marginBottom: "8px" }}>
-              {isNotFound ? "Kafe Tidak Ditemukan" : "Gagal Memuat Kafe"}
+            <span className={styles.estTag}>
+              {isNotFoundState ? "404 // Kafe Tidak Ditemukan" : "Gagal Memuat"}
+            </span>
+            <h1 style={{ fontSize: "2rem", lineHeight: 1 }}>
+              {isNotFoundState ? "Kafe Tidak Ditemukan" : "Terjadi Kesalahan"}
             </h1>
-            <p style={{ marginBottom: "20px", opacity: 0.85 }}>{errorMsg}</p>
+            <p
+              style={{
+                fontSize: "0.9rem",
+                color: "#4B5563",
+                maxWidth: "460px",
+              }}
+            >
+              {errorMsg ||
+                "Data kafe yang kamu cari tidak tersedia atau telah dihapus dari katalog BrewSpace."}
+            </p>
             <div
               style={{
                 display: "flex",
-                gap: "12px",
-                justifyContent: "center",
+                gap: "10px",
+                marginTop: "6px",
                 flexWrap: "wrap",
               }}
             >
-              {!isNotFound && (
+              {errorMsg && (
                 <button
                   type="button"
                   onClick={handleRetry}
-                  className="zine-sticker"
-                  style={{ cursor: "pointer" }}
+                  className={styles.ctaWriteBtn}
+                  style={{ width: "auto" }}
                 >
                   Coba Lagi
                 </button>
               )}
-              <Link href="/" className="zine-sticker">
+              <Link
+                href="/"
+                className="zine-sticker"
+                style={{ padding: "10px 16px", fontSize: "0.85rem" }}
+              >
                 ← Kembali ke Katalog
               </Link>
             </div>
@@ -245,23 +301,8 @@ function DetailKafeContent() {
   }
 
   const hasReviews = cafe.reviews.length > 0;
-  const avgRating = hasReviews
-    ? (
-        cafe.reviews.reduce((sum, r) => sum + r.rating, 0) / cafe.reviews.length
-      ).toFixed(1)
-    : null;
+  const avgRating = hasReviews ? cafe.rating.toFixed(1) : null;
 
-  const latestQuote = hasReviews
-    ? {
-        text: cafe.reviews[0].text,
-        author: `${cafe.reviews[0].author.toUpperCase()} (${cafe.reviews[0].handle})`,
-      }
-    : {
-        text: "Kafe pilihan komunitas di Bandar Lampung. Tulis ulasan pertamamu untuk membantu pengunjung lain!",
-        author: "REDAKSI BREWSPACE",
-      };
-
-  const mapsQuery = encodeURIComponent(`${cafe.name} ${cafe.address}`);
   const writeReviewHref = user
     ? `/kafe/${cafe.id}/ulas`
     : `/login?next=${encodeURIComponent(`/kafe/${cafe.id}/ulas`)}&cafe=${encodeURIComponent(cafe.name)}`;
@@ -302,7 +343,7 @@ function DetailKafeContent() {
           ← Kembali ke Katalog
         </Link>
         <div className={styles.subBarRight}>
-          {cafe.featured ? "★ Pilihan Redaksi" : "✓ Kurasi BrewSpace"}
+          {cafe.featured ? "★ Pilihan Redaksi" : `Kafe Lokal • ${cafe.area}`}
         </div>
       </div>
 
@@ -310,11 +351,9 @@ function DetailKafeContent() {
         <section>
           <div className={styles.titleRow}>
             <h1 className={styles.cafeTitle}>{cafe.name}</h1>
-            <span className={styles.estTag}>{cafe.area}</span>
+            <span className={styles.estTag}>{cafe.areaBadge}</span>
           </div>
-          <p className={styles.cafeSub}>
-            📍 {cafe.area}, Bandar Lampung • Kedai Kopi Lokal
-          </p>
+          <p className={styles.cafeSub}>📍 {cafe.subtitle}</p>
 
           <div className={styles.heroImgWrap}>
             <Image
@@ -323,22 +362,21 @@ function DetailKafeContent() {
               fill
               sizes="(max-width: 860px) 100vw, 1000px"
               className={styles.heroImg}
+              unoptimized={Boolean(cafe.image?.startsWith("https://"))}
               priority
             />
-            {cafe.facilities.length > 0 && (
-              <div className={styles.stickerStack}>
-                {cafe.facilities.slice(0, 2).map((fac, idx) => (
-                  <span
-                    key={fac}
-                    className={
-                      idx === 0 ? styles.stickerWhite : styles.stickerYellow
-                    }
-                  >
-                    {fac}
-                  </span>
-                ))}
-              </div>
-            )}
+            <div className={styles.stickerStack}>
+              {cafe.facilities[0] && (
+                <span className={styles.stickerWhite}>
+                  {cafe.facilities[0]}
+                </span>
+              )}
+              {cafe.facilities[1] && (
+                <span className={styles.stickerYellow}>
+                  {cafe.facilities[1]}
+                </span>
+              )}
+            </div>
             <span className={styles.stickerBlueBottom}>
               ✓ Kurasi Terverifikasi
             </span>
@@ -356,8 +394,7 @@ function DetailKafeContent() {
                       <span className={styles.ratingOutOf}>/ 5.0</span>
                     </div>
                     <p className={styles.ratingMeta}>
-                      Berdasarkan{" "}
-                      <strong>{cafe.reviews.length} ulasan publik</strong>{" "}
+                      Berdasarkan <strong>{cafe.reviewCount} ulasan publik</strong>{" "}
                       terverifikasi
                     </p>
                   </>
@@ -372,24 +409,20 @@ function DetailKafeContent() {
               </div>
 
               <div className={styles.crowdBox}>
-                <span className={styles.crowdBadge}>
-                  {cafe.featured ? "Favorit Lokal" : "Terverifikasi"}
-                </span>
+                <span className={styles.crowdBadge}>{cafe.crowdStatus}</span>
                 <span className={styles.recommendText}>
-                  {hasReviews
-                    ? `${cafe.reviews.length} Ulasan`
-                    : "Baru Ditambahkan"}
+                  {cafe.recommendPct}
                 </span>
               </div>
             </div>
 
-            {hasReviewedCafe ? (
+            {alreadyReviewed ? (
               <Link
                 href="/ulasan-saya"
                 className={styles.ctaWriteBtn}
-                style={{ background: "#FFE34D", color: "#111" }}
+                style={{ opacity: 0.9 }}
               >
-                ✓ Kamu Sudah Mengulas Kafe Ini (Lihat di Ulasan Saya)
+                ✓ Kamu Sudah Mengulas Kafe Ini — Lihat di Ulasan Saya
               </Link>
             ) : (
               <Link href={writeReviewHref} className={styles.ctaWriteBtn}>
@@ -397,16 +430,20 @@ function DetailKafeContent() {
               </Link>
             )}
 
-            <article className={styles.editorialCard}>
-              <span className={styles.editorialBadge}>
-                {hasReviews ? "Kutipan Komunitas" : "Catatan Redaksi"}
-              </span>
-              <p className={styles.editorialQuote}>“{latestQuote.text}”</p>
-              <p className={styles.editorialAuthor}>— {latestQuote.author}</p>
-            </article>
+            {cafe.editorialQuote && (
+              <article className={styles.editorialCard}>
+                <span className={styles.editorialBadge}>Kutipan Redaksi</span>
+                <p className={styles.editorialQuote}>
+                  “{cafe.editorialQuote.text}”
+                </p>
+                <p className={styles.editorialAuthor}>
+                  — {cafe.editorialQuote.author}
+                </p>
+              </article>
+            )}
 
             <section className={`zine-card ${styles.specsCard}`}>
-              <h2 className={styles.cardHeading}>Fakta & Spesifikasi Kedai</h2>
+              <h2 className={styles.cardHeading}>Fakta &amp; Spesifikasi Kedai</h2>
 
               <div className={styles.specItem}>
                 <span className={styles.specLabel}>Alamat Lengkap</span>
@@ -415,21 +452,26 @@ function DetailKafeContent() {
 
               <div className={styles.specItem}>
                 <span className={styles.specLabel}>Jam Operasional</span>
-                <span className={styles.specValue}>
-                  {cafe.openUntil
-                    ? `Buka hingga ${cafe.openUntil}`
-                    : "Cek langsung di lokasi"}
-                </span>
+                <span className={styles.specValue}>{cafe.hours}</span>
+              </div>
+
+              <div className={styles.specItem}>
+                <span className={styles.specLabel}>Kisaran Harga</span>
+                <span className={styles.specValue}>{cafe.priceRange}</span>
               </div>
 
               <div className={styles.specItem}>
                 <span className={styles.specLabel}>Fasilitas Tersedia</span>
                 <div className={styles.facilityWrap}>
                   {cafe.facilities.length > 0 ? (
-                    cafe.facilities.map((fac, idx) => (
+                    cafe.facilities.map((fac) => (
                       <span
                         key={fac}
-                        className={`zine-sticker ${idx === 0 ? styles.facilityHighlight : ""}`}
+                        className={`zine-sticker ${
+                          fac === cafe.highlightFacility
+                            ? styles.facilityHighlight
+                            : ""
+                        }`}
                       >
                         ✓ {fac}
                       </span>
@@ -452,7 +494,7 @@ function DetailKafeContent() {
                   Titik Lokasi
                 </h2>
                 <a
-                  href={`https://www.google.com/maps/search/?api=1&query=${mapsQuery}`}
+                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cafe.mapsQuery)}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className={styles.mapsLink}
@@ -481,7 +523,14 @@ function DetailKafeContent() {
                 <span className={styles.reviewerDate}>Terbaru</span>
               </div>
 
-              {hasReviews ? (
+              {cafe.reviews.length === 0 ? (
+                <div className={`zine-card ${styles.reviewCard}`}>
+                  <p className={styles.reviewBody}>
+                    Belum ada ulasan publik yang disetujui untuk kafe ini.
+                    Jadilah kontributor pertama!
+                  </p>
+                </div>
+              ) : (
                 <div className={styles.reviewList}>
                   {cafe.reviews.map((rev) => (
                     <article
@@ -514,30 +563,22 @@ function DetailKafeContent() {
 
                       <p className={styles.reviewBody}>“{rev.text}”</p>
 
-                      {rev.tags.length > 0 && (
-                        <div className={styles.reviewTags}>
-                          {rev.tags.map((tag) => (
-                            <span key={tag} className="zine-sticker">
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      )}
+                      <div className={styles.reviewTags}>
+                        {rev.highlightTag && (
+                          <span
+                            className={`zine-sticker ${styles.facilityHighlight}`}
+                          >
+                            {rev.highlightTag}
+                          </span>
+                        )}
+                        {rev.tags.map((tag) => (
+                          <span key={tag} className="zine-sticker">
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
                     </article>
                   ))}
-                </div>
-              ) : (
-                <div
-                  className="zine-card"
-                  style={{ padding: "24px", textAlign: "center" }}
-                >
-                  <p style={{ fontWeight: 700, marginBottom: "6px" }}>
-                    Belum ada ulasan publik untuk kafe ini
-                  </p>
-                  <p style={{ fontSize: "0.9rem", opacity: 0.8 }}>
-                    Ulasan yang baru dikirim akan tampil di sini setelah
-                    disetujui oleh admin.
-                  </p>
                 </div>
               )}
             </section>
@@ -549,7 +590,7 @@ function DetailKafeContent() {
             </div>
             <p className={styles.curatorNote}>
               *Catatan kurator: Kafe baru belum memiliki badge bintang sampai
-              memiliki ulasan publik terverifikasi.
+              memiliki minimal 3 ulasan publik terverifikasi.
             </p>
           </div>
         </div>

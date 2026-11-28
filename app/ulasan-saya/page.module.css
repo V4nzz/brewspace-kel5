@@ -383,8 +383,15 @@
   color: var(--highlighter-yellow);
 }
 
+.cardActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+
 .reapplyBtn {
-  align-self: flex-end;
   background: #EFE8DA;
   color: var(--ink-black);
   border: 2px solid var(--ink-black);
@@ -393,6 +400,40 @@
   font-size: 0.76rem;
   font-weight: 800;
   text-transform: uppercase;
+  cursor: pointer;
+}
+
+.deleteBtn {
+  background: #FEE2E2;
+  color: #991B1B;
+  border: 2px solid var(--ink-black);
+  box-shadow: var(--shadow-hard-sm);
+  padding: 7px 12px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.deleteConfirmBtn {
+  background: var(--danger-red);
+  color: #FFFFFF;
+  border: 2px solid var(--ink-black);
+  box-shadow: var(--shadow-hard-sm);
+  padding: 7px 12px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.actionError {
+  background: #FEE2E2;
+  color: #991B1B;
+  border: 2px solid #DC2626;
+  padding: 8px 12px;
+  font-size: 0.8rem;
+  font-weight: 700;
 }
 
 .ctaCard {

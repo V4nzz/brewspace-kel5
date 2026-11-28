@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { apiError, requireAuth, verifySameOrigin } from '@/lib/auth';
+import { recordAuditLog } from '@/lib/audit';
+import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
 import { validateReviewInput } from '@/lib/validation';
 
 export async function POST(req: NextRequest) {
@@ -11,8 +13,19 @@ export async function POST(req: NextRequest) {
     const auth = await requireAuth();
     if (auth.response) return auth.response;
 
+    const rateLimit = checkRateLimit(`review:${auth.user.id}`, {
+      windowMs: 60 * 1000,
+      maxAttempts: 10,
+    });
+    if (!rateLimit.success) {
+      return rateLimitResponse(
+        rateLimit.retryAfterSeconds,
+        'Terlalu banyak pengiriman ulasan. Silakan coba lagi setelah 1 menit.'
+      );
+    }
+
     const body = await req.json().catch(() => null);
-    if (!body || typeof body !== 'object') {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return apiError(400, 'BAD_REQUEST', 'Payload JSON tidak valid');
     }
 
@@ -31,6 +44,18 @@ export async function POST(req: NextRequest) {
       return apiError(404, 'NOT_FOUND', 'Kafe tidak ditemukan');
     }
 
+    const existingReview = await query(
+      'SELECT id FROM public.reviews WHERE cafe_id = $1 AND user_id = $2 LIMIT 1;',
+      [cafeId, auth.user.id]
+    );
+    if (existingReview.rowCount) {
+      return apiError(
+        409,
+        'REVIEW_ALREADY_EXISTS',
+        'Anda sudah pernah mengirim ulasan untuk kafe ini. Silakan edit ulasan Anda di halaman Ulasan Saya.'
+      );
+    }
+
     const { rating, text, facilities } = validated.data;
     const inserted = await query(
       `INSERT INTO public.reviews (cafe_id, user_id, rating, text, facilities, status)
@@ -40,6 +65,18 @@ export async function POST(req: NextRequest) {
     );
 
     const row = inserted.rows[0];
+
+    await recordAuditLog({
+      userId: auth.user.id,
+      identifier: auth.user.username,
+      action: 'REVIEW_CREATE',
+      ipAddress: getClientIp(req),
+      userAgent: req.headers.get('user-agent') || null,
+      targetType: 'REVIEW',
+      targetId: String(row.id),
+      metadata: { cafeId: row.cafe_id, rating: Number(row.rating) },
+    });
+
     return NextResponse.json(
       {
         message: 'Ulasan berhasil dikirim dan menunggu moderasi admin',
@@ -55,7 +92,15 @@ export async function POST(req: NextRequest) {
       },
       { status: 201 }
     );
-  } catch (error) {
+  } catch (error: unknown) {
+    const dbError = error as { code?: string };
+    if (dbError?.code === '23505') {
+      return apiError(
+        409,
+        'REVIEW_ALREADY_EXISTS',
+        'Anda sudah pernah mengirim ulasan untuk kafe ini. Silakan edit ulasan Anda di halaman Ulasan Saya.'
+      );
+    }
     console.error('[Reviews POST Error]:', error);
     return apiError(500, 'INTERNAL_SERVER_ERROR', 'Gagal menyimpan ulasan');
   }
