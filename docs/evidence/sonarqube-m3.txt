@@ -61,3 +61,9 @@ DETAIL TEMUAN & VERIFIKASI MANUAL
 - Keparahan     : Rendah
 - Verifikasi    : VALID
 - Tindak Lanjut : Mengubah impor menjadi `import crypto from 'node:crypto'` agar modul kriptografi bawaan Node.js dimuat secara eksplisit.
+
+------------------------------------------------------------------------
+PEMBARUAN TINDAK LANJUT PASCA-AUDIT (29 NOVEMBER 2026)
+------------------------------------------------------------------------
+- Menindaklanjuti SAST-03 & SAST-04 secara penuh: `app/api/auth/logout/route.ts` kini mengambil `user_id` dan `username` dari sesi yang dihapus lalu mencatat event `LOGOUT` ke `auth_app.audit_logs` (didukung perluasan `audit_logs_action_check` di `migrations/006_hardening_rls_audit_and_cafes.sql`).
+- Seluruh script Node.js tambahan (`scripts/create-admin.ts`) juga disesuaikan agar memakai prefix `node:` (`node:path`, `node:readline`) dan pola regex yang sama dengan `app/api/auth/register/route.ts`.

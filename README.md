@@ -36,28 +36,58 @@ Aplikasi web portal ulasan kafe lokal yang dibangun menggunakan Next.js (App Rou
    Buka **SQL Editor** pada dashboard Supabase (atau klien PostgreSQL) dan jalankan skrip migrasi secara berurutan dari folder `migrations/`:
    - `migrations/001_create_auth_schema_and_tables.sql` — Membuat skema `auth_app` beserta tabel `users` dan `sessions`.
    - `migrations/002_verify_auth_schema.sql` — *(Opsional)* Verifikasi struktur tabel autentikasi.
-   - `migrations/003_create_audit_logs.sql` — Membuat tabel `auth_app.audit_logs` untuk pencatatan aktivitas login.
+   - `migrations/003_create_audit_log.sql` — Membuat tabel `auth_app.audit_logs` untuk pencatatan aktivitas autentikasi.
    - `migrations/004_verify_audit_logs.sql` — *(Opsional)* Verifikasi struktur tabel audit log.
+   - `migrations/005_create_cafes_and_reviews.sql` — Membuat tabel `public.cafes` & `public.reviews` beserta seed awal (`kedai-sela`, `ruang-seduh`).
+   - `migrations/006_hardening_rls_audit_and_cafes.sql` — Mengaktifkan RLS & mencabut grant publik, memperluas `audit_logs`, melengkapi kolom detail kafe, dan menegakkan aturan 1 ulasan per user per kafe (`uq_reviews_cafe_user`).
+   - `migrations/007_verify_hardening_schema.sql` — *(Opsional)* Verifikasi RLS, grant, dan constraint hasil migrasi `006`.
 
-5. **Jalankan Server Development**
+5. **Buat Akun Admin Demo (Opsional)**
+   ```bash
+   npm run create:admin
+   ```
+
+6. **Jalankan Server Development**
    ```bash
    npm run dev
    ```
    Buka `http://localhost:3000` di browser untuk memastikan aplikasi berjalan.
 
+> **Catatan Uji API (`curl`/Postman):** Seluruh endpoint mutasi (`POST`, `PATCH`, `DELETE`) dilindungi pengecekan `verifySameOrigin` (*fail-closed*). Sertakan header `Origin: http://localhost:3000` saat menguji endpoint mutasi di luar browser.
+
+---
+
+## Ringkasan Endpoint API
+- **Autentikasi (`/api/auth/*`)**:
+  - `POST /api/auth/register` — Registrasi akun role `user` (bcrypt + rate limit + audit log `REGISTER`).
+  - `POST /api/auth/login` — Login via `username` atau `email` (`HttpOnly` cookie `brewspace_session` + rate limit + audit log).
+  - `POST /api/auth/logout` — Hapus sesi di DB, clear cookie, dan catat audit log `LOGOUT`.
+  - `GET /api/auth/me` — Ambil profil sesi pengguna aktif.
+- **Kafe & Ulasan Publik/Pengguna**:
+  - `GET /api/cafes` — Daftar kafe + agregasi rating ulasan `published` (mendukung filter `?q=` dan `?facility=`).
+  - `GET /api/cafes/[id]` — Detail lengkap kafe beserta ulasan `published`.
+  - `POST /api/reviews` — Kirim ulasan baru (status `pending`, dibatasi 1 ulasan per user per kafe).
+  - `GET /api/reviews/me` — Daftar ulasan milik pengguna yang sedang login.
+  - `GET / PATCH / DELETE /api/reviews/[id]` — Baca detail untuk edit, perbarui ulasan (kembali ke `pending`), atau hapus ulasan dengan validasi kepemilikan (*ownership check*).
+- **Admin & Moderasi (`/api/admin/*`)**:
+  - `GET /api/admin` — Verifikasi akses role `admin`.
+  - `GET / POST /api/admin/cafes` & `PATCH / DELETE /api/admin/cafes/[id]` — CRUD kafe oleh admin (`PATCH` mendukung partial update).
+  - `GET /api/admin/reviews` & `PATCH /api/admin/reviews/[id]` — Antrean & keputusan moderasi ulasan (`published` / `rejected` beserta alasan penolakan).
+
 ---
 
 ## Struktur Direktori Utama
-- `app/` — Halaman antarmuka pengguna (Landing, Login, Register, dan Admin Dashboard) berbasis Next.js App Router
-- `app/api/auth/` — Endpoint API autentikasi (`POST /api/auth/login`, dll.)
-- `app/api/admin/` — Endpoint API pengelolaan data admin
+- `app/` — Halaman antarmuka pengguna (Jelajahi Kafe, Detail Kafe, Tulis/Edit Ulasan, Ulasan Saya, Login, Register, Admin Moderasi) berbasis Next.js App Router
+- `app/api/` — Route Handlers REST API (`auth`, `cafes`, `reviews`, `admin`)
 - `lib/db.ts` — Konfigurasi koneksi PostgreSQL (`pg` connection pool)
-- `lib/auth.ts` — Utilitas manajemen sesi, hashing token SHA-256, dan validasi cookie
-- `lib/audit.ts` — Modul pencatatan audit log (`LOGIN_SUCCESS` dan `LOGIN_FAILED`) tanpa menyimpan data sensitif
-- `lib/rate-limit.ts` — Utilitas pembatasan request (rate limiting) untuk perlindungan endpoint dari serangan brute-force
-- `migrations/` — Skrip SQL pembuatan dan verifikasi skema database `auth_app`
-- `docs/` — Dokumentasi teknis, bukti pengujian, dan diagram arsitektur sistem
+- `lib/auth.ts` — Manajemen sesi sliding-window, hashing token SHA-256, `verifySameOrigin` CSRF guard, dan RBAC (`requireAuth`, `requireAdmin`)
+- `lib/validation.ts` — Validasi input ulasan, kafe (termasuk partial update), path gambar, dan serializer
+- `lib/audit.ts` — Modul pencatatan audit log keamanan & moderasi (`auth_app.audit_logs`)
+- `lib/rate-limit.ts` — Pembatasan request per namespace & IP/user
+- `migrations/` — Skrip SQL migrasi dan verifikasi skema database
+- `scripts/` — Utilitas CLI (`test-db.ts`, `create-admin.ts`, `audit-report.mjs`)
+- `docs/` — Dokumentasi pengujian, bukti SAST/SCA, dan keamanan
 
 ---
 
-*Last deployed via Vercel Production Build trigger by Ivan Nandira.*
+*Last updated for BrewSpace Backend & Integration Hardening by Ivan Nandira.*
