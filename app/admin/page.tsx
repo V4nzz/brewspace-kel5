@@ -1,13 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import styles from "./page.module.css";
 
 interface UserSession {
-  id: number;
+  id: number | string;
   name: string;
   role: "user" | "admin";
 }
@@ -33,63 +33,6 @@ interface ModerationReview {
   rejectionReason?: string;
 }
 
-const INITIAL_REVIEWS: ModerationReview[] = [
-  {
-    id: "mod-1",
-    cafeName: "Kedai Sela",
-    areaLabel: "Kedai Sela, Sukarame",
-    pickBadge: "Kafe Pilihan #12",
-    image: "/cafe.jpg",
-    initials: "DP",
-    author: "Dian Pratiwi",
-    handle: "@dianprat",
-    submittedAt: "14 Mei 2024, 14:20 WIB",
-    shortDate: "14 Mei",
-    rating: 5.0,
-    verifiedNote: "Akun terverifikasi sejak Feb 2024 • Bebas kata kunci terlarang",
-    facilities: ["Wi-Fi (85 Mbps)", "Banyak stopkontak", "Ruang AC dingin"],
-    quoteText:
-      "Kalau mau nugas, pilih meja dekat jendela. Suasananya tenang, playlist-nya asik, dan kopinya nendang! Stopkontak ada di bawah setiap meja kayu.",
-    status: "pending",
-  },
-  {
-    id: "mod-2",
-    cafeName: "Ruang Seduh",
-    areaLabel: "Ruang Seduh, Way Halim",
-    pickBadge: "Kafe Pilihan #08",
-    image: "/cafe.jpg",
-    initials: "BT",
-    author: "Bagus Triadi",
-    handle: "@bagustri",
-    submittedAt: "13 Mei 2024, 19:05 WIB",
-    shortDate: "13 Mei",
-    rating: 4.2,
-    verifiedNote: "Akun terverifikasi sejak Jan 2024 • Bebas kata kunci terlarang",
-    facilities: ["Manual brew", "Area tenang", "Wi-Fi"],
-    quoteText:
-      "Cold brew dan pour over V60-nya salah satu yang terbaik di Lampung. Barista sangat ramah diajak ngobrol soal beans.",
-    status: "pending",
-  },
-  {
-    id: "mod-3",
-    cafeName: "Kopi Tepi Jalan",
-    areaLabel: "Kopi Tepi Jalan, Sukarame",
-    pickBadge: "Kafe Pilihan #05",
-    image: "/cafe.jpg",
-    initials: "SN",
-    author: "Siti Nurhaliza",
-    handle: "@sitinur",
-    submittedAt: "13 Mei 2024, 11:40 WIB",
-    shortDate: "13 Mei",
-    rating: 5.0,
-    verifiedNote: "Akun terverifikasi sejak Mar 2024 • Bebas kata kunci terlarang",
-    facilities: ["Parkir luas", "Area outdoor", "Banyak stopkontak"],
-    quoteText:
-      "Tempat nongkrong sore yang santai banget, harga bersahabat buat mahasiswa, dan kopinya konsisten.",
-    status: "pending",
-  },
-];
-
 export default function ModerasiAdminPage() {
   const router = useRouter();
   const [authStatus, setAuthStatus] = useState<
@@ -99,6 +42,8 @@ export default function ModerasiAdminPage() {
   const [reviews, setReviews] = useState<ModerationReview[]>([]);
   const [isLoadingReviews, setIsLoadingReviews] = useState(true);
   const [reviewsError, setReviewsError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
   const [activeTab, setActiveTab] = useState<ModerationStatus>("pending");
   const [selectedId, setSelectedId] = useState<string>("");
   const [rejectingId, setRejectingId] = useState<string | null>(null);
@@ -108,6 +53,8 @@ export default function ModerasiAdminPage() {
   const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
+
     const checkAdminAccess = async () => {
       try {
         const res = await fetch("/api/admin", { credentials: "include" });
@@ -115,11 +62,14 @@ export default function ModerasiAdminPage() {
           if (typeof window !== "undefined") {
             localStorage.removeItem("brewspace_user");
           }
-          router.replace("/login?next=/admin");
+          if (!cancelled) {
+            router.replace("/login?next=/admin");
+          }
           return;
         }
 
         const json = await res.json().catch(() => ({}));
+        if (cancelled) return;
 
         if (res.status === 403 || !res.ok) {
           if (typeof window !== "undefined") {
@@ -141,20 +91,24 @@ export default function ModerasiAdminPage() {
         }
         setAuthStatus("authorized");
       } catch {
-        router.replace("/login?next=/admin");
+        if (!cancelled) {
+          router.replace("/login?next=/admin");
+        }
       }
     };
 
     checkAdminAccess();
+    return () => {
+      cancelled = true;
+    };
   }, [router]);
 
-  const loadAdminReviews = useCallback(
-    async (isRetry = false) => {
-      if (isRetry) {
-        setIsLoadingReviews(true);
-        setReviewsError(null);
-      }
+  useEffect(() => {
+    if (authStatus !== "authorized") return;
 
+    let cancelled = false;
+
+    const loadAdminReviews = async () => {
       try {
         const res = await fetch("/api/admin/reviews", {
           credentials: "include",
@@ -164,34 +118,32 @@ export default function ModerasiAdminPage() {
           if (typeof window !== "undefined") {
             localStorage.removeItem("brewspace_user");
           }
-          router.replace("/login?next=/admin");
+          if (!cancelled) {
+            router.replace("/login?next=/admin");
+          }
           return;
         }
 
         if (res.status === 403) {
-          setAuthStatus("forbidden");
+          if (!cancelled) {
+            setAuthStatus("forbidden");
+          }
           return;
         }
 
-        if (res.status === 404) {
-          setReviews(INITIAL_REVIEWS);
-          setSelectedId(INITIAL_REVIEWS[0]?.id ?? "");
-          setReviewsError(null);
-          return;
-        }
+        const json = await res.json().catch(() => ({}));
+        if (cancelled) return;
 
         if (!res.ok) {
-          const errJson = await res.json().catch(() => ({}));
           const message =
-            errJson?.error?.message ||
-            errJson?.message ||
+            json?.error?.message ||
+            json?.message ||
             `Gagal memuat antrean moderasi (Kode ${res.status}).`;
           setReviewsError(message);
           setReviews([]);
           return;
         }
 
-        const json = await res.json().catch(() => ({}));
         const list: ModerationReview[] = Array.isArray(json)
           ? json
           : Array.isArray(json?.data)
@@ -202,24 +154,30 @@ export default function ModerasiAdminPage() {
         setSelectedId(list[0]?.id ?? "");
         setReviewsError(null);
       } catch {
-        setReviewsError(
-          "Tidak dapat terhubung ke server. Periksa koneksi internetmu lalu coba lagi."
-        );
-        setReviews([]);
+        if (!cancelled) {
+          setReviewsError(
+            "Tidak dapat terhubung ke server. Periksa koneksi internetmu lalu coba lagi."
+          );
+          setReviews([]);
+        }
       } finally {
-        setIsLoadingReviews(false);
+        if (!cancelled) {
+          setIsLoadingReviews(false);
+        }
       }
-    },
-    [router]
-  );
+    };
 
-  useEffect(() => {
-    if (authStatus !== "authorized") return;
-    const timer = setTimeout(() => {
-      loadAdminReviews(false);
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [authStatus, loadAdminReviews]);
+    loadAdminReviews();
+    return () => {
+      cancelled = true;
+    };
+  }, [authStatus, reloadKey, router]);
+
+  const handleRetryLoad = () => {
+    setIsLoadingReviews(true);
+    setReviewsError(null);
+    setReloadKey((prev) => prev + 1);
+  };
 
   const handleLogout = async () => {
     try {
@@ -298,12 +256,15 @@ export default function ModerasiAdminPage() {
     setActionError(null);
 
     try {
-      const res = await fetch(`/api/admin/reviews/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ status: "published" }),
-      });
+      const res = await fetch(
+        `/api/admin/reviews/${encodeURIComponent(id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ status: "published" }),
+        }
+      );
 
       if (res.status === 401) {
         router.replace("/login?next=/admin");
@@ -315,7 +276,7 @@ export default function ModerasiAdminPage() {
         return;
       }
 
-      if (res.status !== 404 && !res.ok) {
+      if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
         setActionError(
           errJson?.error?.message ||
@@ -348,15 +309,18 @@ export default function ModerasiAdminPage() {
     setActionError(null);
 
     try {
-      const res = await fetch(`/api/admin/reviews/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          status: "rejected",
-          rejectionReason: trimmedReason,
-        }),
-      });
+      const res = await fetch(
+        `/api/admin/reviews/${encodeURIComponent(id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            status: "rejected",
+            rejectionReason: trimmedReason,
+          }),
+        }
+      );
 
       if (res.status === 401) {
         router.replace("/login?next=/admin");
@@ -368,7 +332,7 @@ export default function ModerasiAdminPage() {
         return;
       }
 
-      if (res.status !== 404 && !res.ok) {
+      if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
         setActionError(
           errJson?.error?.message ||
@@ -509,7 +473,11 @@ export default function ModerasiAdminPage() {
           </p>
         </section>
 
-        <div className={styles.tabRow} role="tablist" aria-label="Status moderasi">
+        <div
+          className={styles.tabRow}
+          role="tablist"
+          aria-label="Status moderasi"
+        >
           <button
             type="button"
             role="tab"
@@ -571,7 +539,7 @@ export default function ModerasiAdminPage() {
             </p>
             <button
               type="button"
-              onClick={() => loadAdminReviews(true)}
+              onClick={handleRetryLoad}
               className={styles.btnPublish}
               style={{ width: "auto", padding: "10px 18px" }}
             >

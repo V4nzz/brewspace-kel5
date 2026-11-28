@@ -7,35 +7,24 @@ import { useParams, useRouter } from "next/navigation";
 import styles from "./page.module.css";
 
 interface UserSession {
-  id: number;
+  id: number | string;
   name: string;
   role: "user" | "admin";
 }
 
-interface CafeSummary {
+interface CafeDetailApi {
   id: string;
   name: string;
-  location: string;
-  rating: string;
+  area: string;
+  address: string;
   image: string;
+  reviews: Array<{ rating: number }>;
 }
 
-const CAFES: Record<string, CafeSummary> = {
-  "kedai-sela": {
-    id: "kedai-sela",
-    name: "Kedai Sela",
-    location: "Sukarame, Bandar Lampung",
-    rating: "4.8",
-    image: "/cafe.jpg",
-  },
-  "ruang-seduh": {
-    id: "ruang-seduh",
-    name: "Ruang Seduh",
-    location: "Way Halim, Bandar Lampung",
-    rating: "4.9",
-    image: "/cafe.jpg",
-  },
-};
+interface MyReviewSummary {
+  id: string;
+  cafeId: string;
+}
 
 const RATING_LABELS: Record<number, string> = {
   1: "1.0 / 5.0 — KURANG MEMUASKAN",
@@ -55,11 +44,15 @@ const FACILITY_OPTIONS = [
 function TulisUlasanContent() {
   const router = useRouter();
   const params = useParams<{ id: string }>();
-  const cafeId = typeof params?.id === "string" ? params.id : "kedai-sela";
-  const cafe = CAFES[cafeId] ?? CAFES["kedai-sela"];
+  const cafeId = typeof params?.id === "string" ? params.id.trim() : "";
 
   const [user, setUser] = useState<UserSession | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [cafe, setCafe] = useState<CafeDetailApi | null>(null);
+  const [isLoadingCafe, setIsLoadingCafe] = useState(true);
+  const [cafeError, setCafeError] = useState<string | null>(null);
+  const [alreadyReviewed, setAlreadyReviewed] = useState(false);
+
   const [rating, setRating] = useState<number>(0);
   const [reviewText, setReviewText] = useState("");
   const [selectedFacilities, setSelectedFacilities] = useState<string[]>([
@@ -73,28 +66,96 @@ function TulisUlasanContent() {
   const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const timer = setTimeout(() => {
+    let cancelled = false;
+
+    const initPage = async () => {
       try {
-        const raw = localStorage.getItem("brewspace_user");
-        if (!raw) {
-          router.replace(
-            `/login?next=/kafe/${cafeId}/ulas&cafe=${encodeURIComponent(cafe.name)}`
-          );
+        const authRes = await fetch("/api/auth/me", { credentials: "include" });
+        if (!authRes.ok) {
+          if (typeof window !== "undefined") {
+            localStorage.removeItem("brewspace_user");
+          }
+          if (!cancelled) {
+            router.replace(
+              `/login?next=${encodeURIComponent(`/kafe/${cafeId || "kedai-sela"}/ulas`)}`
+            );
+          }
           return;
         }
-        setUser(JSON.parse(raw));
-        setCheckingAuth(false);
-      } catch {
-        localStorage.removeItem("brewspace_user");
-        router.replace(
-          `/login?next=/kafe/${cafeId}/ulas&cafe=${encodeURIComponent(cafe.name)}`
-        );
-      }
-    }, 0);
 
-    return () => clearTimeout(timer);
-  }, [router, cafeId, cafe.name]);
+        const authJson = await authRes.json().catch(() => null);
+        if (!authJson?.user) {
+          if (!cancelled) {
+            router.replace(
+              `/login?next=${encodeURIComponent(`/kafe/${cafeId || "kedai-sela"}/ulas`)}`
+            );
+          }
+          return;
+        }
+
+        if (cancelled) return;
+        setUser(authJson.user);
+        if (typeof window !== "undefined") {
+          localStorage.setItem("brewspace_user", JSON.stringify(authJson.user));
+        }
+        setCheckingAuth(false);
+
+        if (!cafeId) {
+          setCafeError("ID kafe tidak ditemukan.");
+          setIsLoadingCafe(false);
+          return;
+        }
+
+        const [cafeRes, myRes] = await Promise.all([
+          fetch(`/api/cafes/${encodeURIComponent(cafeId)}`, {
+            credentials: "include",
+          }),
+          fetch("/api/reviews/me", { credentials: "include" }),
+        ]);
+
+        if (cancelled) return;
+
+        const cafeJson = await cafeRes.json().catch(() => null);
+        if (!cafeRes.ok || !cafeJson?.data) {
+          setCafeError(
+            cafeJson?.error?.message || "Kafe tidak ditemukan di database."
+          );
+          setCafe(null);
+        } else {
+          setCafe(cafeJson.data);
+          setCafeError(null);
+        }
+
+        if (myRes.ok) {
+          const myJson = await myRes.json().catch(() => ({}));
+          const list: MyReviewSummary[] = Array.isArray(myJson)
+            ? myJson
+            : Array.isArray(myJson?.data)
+              ? myJson.data
+              : [];
+          if (list.some((item) => item.cafeId === cafeId)) {
+            setAlreadyReviewed(true);
+          }
+        }
+      } catch {
+        if (!cancelled) {
+          setCheckingAuth(false);
+          setCafeError(
+            "Tidak dapat terhubung ke server. Periksa koneksi internetmu."
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoadingCafe(false);
+        }
+      }
+    };
+
+    initPage();
+    return () => {
+      cancelled = true;
+    };
+  }, [router, cafeId]);
 
   const handleLogout = async () => {
     try {
@@ -121,6 +182,8 @@ function TulisUlasanContent() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!cafe) return;
+
     setSubmitError("");
     let valid = true;
 
@@ -162,12 +225,12 @@ function TulisUlasanContent() {
           localStorage.removeItem("brewspace_user");
         }
         router.replace(
-          `/login?next=/kafe/${cafeId}/ulas&cafe=${encodeURIComponent(cafe.name)}`
+          `/login?next=${encodeURIComponent(`/kafe/${cafe.id}/ulas`)}&cafe=${encodeURIComponent(cafe.name)}`
         );
         return;
       }
 
-      if (res.status !== 404 && !res.ok) {
+      if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
         setSubmitError(
           errJson?.error?.message ||
@@ -187,7 +250,7 @@ function TulisUlasanContent() {
     }
   };
 
-  if (checkingAuth) {
+  if (checkingAuth || isLoadingCafe) {
     return (
       <div
         className={styles.page}
@@ -197,11 +260,47 @@ function TulisUlasanContent() {
           className="zine-card"
           style={{ padding: "24px 32px", textAlign: "center" }}
         >
-          <p style={{ fontWeight: 800 }}>Memeriksa sesi...</p>
+          <p style={{ fontWeight: 800 }}>
+            {checkingAuth ? "Memeriksa sesi..." : "Memuat informasi kafe..."}
+          </p>
         </div>
       </div>
     );
   }
+
+  if (cafeError || !cafe) {
+    return (
+      <div
+        className={styles.page}
+        style={{ display: "grid", placeItems: "center", padding: "24px" }}
+      >
+        <div
+          className="zine-card"
+          style={{
+            padding: "28px 32px",
+            textAlign: "center",
+            maxWidth: "460px",
+          }}
+        >
+          <h1 style={{ fontSize: "1.3rem", marginBottom: "8px" }}>
+            Kafe Tidak Tersedia
+          </h1>
+          <p style={{ marginBottom: "18px", opacity: 0.85 }}>{cafeError}</p>
+          <Link href="/" className="zine-sticker">
+            ← Kembali ke Katalog
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const avgRating =
+    cafe.reviews && cafe.reviews.length > 0
+      ? (
+          cafe.reviews.reduce((sum, r) => sum + r.rating, 0) /
+          cafe.reviews.length
+        ).toFixed(1)
+      : "Belum ada rating";
 
   return (
     <div className={styles.page}>
@@ -270,7 +369,7 @@ function TulisUlasanContent() {
         <section className={`zine-card ${styles.cafeCard}`}>
           <div className={styles.cafeThumb}>
             <Image
-              src={cafe.image}
+              src={cafe.image || "/cafe.jpg"}
               alt={cafe.name}
               fill
               sizes="72px"
@@ -282,14 +381,39 @@ function TulisUlasanContent() {
               <h2 className={styles.cafeName}>{cafe.name}</h2>
               <span className={styles.cafeTag}>Kafe Pilihan</span>
             </div>
-            <p className={styles.cafeLoc}>📍 {cafe.location}</p>
+            <p className={styles.cafeLoc}>📍 {cafe.area}, Bandar Lampung</p>
             <span className={styles.cafeRatingPill}>
-              Rating Komunitas: {cafe.rating}
+              Rating Komunitas: {avgRating}
             </span>
           </div>
         </section>
 
-        {submitted ? (
+        {alreadyReviewed && !submitted ? (
+          <section className={styles.successCard} role="status">
+            <div className={styles.successHead}>
+              <div className={styles.successIcon}>✓</div>
+              <div>
+                <h2 className={styles.successTitle}>
+                  Kamu Sudah Mengulas Kafe Ini
+                </h2>
+                <p className={styles.successDesc}>
+                  Setiap pengguna hanya dapat mengirimkan 1 ulasan untuk setiap
+                  kafe. Kamu dapat memantau status atau mengedit ulasanmu (jika
+                  belum terbit) di halaman Ulasan Saya.
+                </p>
+              </div>
+            </div>
+
+            <div className={styles.successFooter}>
+              <Link href={`/kafe/${cafe.id}`} className="zine-sticker">
+                ← Kembali ke Detail Kafe
+              </Link>
+              <Link href="/ulasan-saya" className={styles.viewReviewsBtn}>
+                Buka Ulasan Saya
+              </Link>
+            </div>
+          </section>
+        ) : submitted ? (
           <section className={styles.successCard} role="status">
             <div className={styles.successHead}>
               <div className={styles.successIcon}>✓</div>
