@@ -112,8 +112,8 @@ export function parseCafeImage(
     return { error: 'Path gambar kafe harus berupa teks' };
   }
   const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 255) {
-    return { error: 'Path atau URL gambar kafe harus 1 hingga 255 karakter' };
+  if (!trimmed || trimmed.length > 500) {
+    return { error: 'Path atau URL gambar kafe harus 1 hingga 500 karakter' };
   }
   if (!trimmed.includes('..') && LOCAL_IMAGE_PATH_REGEX.test(trimmed)) {
     return { value: trimmed };

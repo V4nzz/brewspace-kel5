@@ -42,6 +42,7 @@ Aplikasi web portal ulasan kafe lokal yang dibangun menggunakan Next.js (App Rou
    - `migrations/006_hardening_rls_audit_and_cafes.sql` — Mengaktifkan RLS & mencabut grant publik, memperluas `audit_logs`, melengkapi kolom detail kafe, dan menegakkan aturan 1 ulasan per user per kafe (`uq_reviews_cafe_user`).
    - `migrations/007_verify_hardening_schema.sql` — *(Opsional)* Verifikasi RLS, grant, dan constraint hasil migrasi `006`.
    - `migrations/008_seed_real_bandar_lampung_cafes.sql` — Mengisi 12 kafe nyata di sekitar ITERA & Bandar Lampung (data Google Maps) menggantikan 2 kafe sampel awal.
+   - `migrations/009_update_cafe_images_from_gmaps.sql` — Memperbarui kolom foto ke-12 kafe dengan URL foto asli dari Google Maps.
 
 5. **Buat Akun Admin Demo (Opsional)**
    ```bash
