@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcrypt';
 import { query } from '@/lib/db';
+import { verifySameOrigin } from '@/lib/auth';
+import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
 
 const USERNAME_REGEX = /^\w{3,50}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
@@ -14,10 +16,28 @@ interface RegisterRequestBody {
 }
 
 export async function POST(req: NextRequest) {
+  const csrfError = verifySameOrigin(req);
+  if (csrfError) return csrfError;
+
+  const rateLimit = checkRateLimit(`register:${getClientIp(req)}`, {
+    windowMs: 60 * 1000,
+    maxAttempts: 5,
+  });
+  if (!rateLimit.success) {
+    return rateLimitResponse(
+      rateLimit.retryAfterSeconds,
+      'Terlalu banyak percobaan registrasi. Silakan coba lagi setelah 1 menit.'
+    );
+  }
+
   let body: RegisterRequestBody;
 
   try {
-    body = await req.json();
+    const parsed = await req.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('Invalid JSON object');
+    }
+    body = parsed as RegisterRequestBody;
   } catch {
     return NextResponse.json(
       {

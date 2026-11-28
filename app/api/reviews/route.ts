@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { apiError, requireAuth, verifySameOrigin } from '@/lib/auth';
+import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limit';
 import { validateReviewInput } from '@/lib/validation';
 
 export async function POST(req: NextRequest) {
@@ -10,6 +11,17 @@ export async function POST(req: NextRequest) {
   try {
     const auth = await requireAuth();
     if (auth.response) return auth.response;
+
+    const rateLimit = checkRateLimit(`review:${auth.user.id}`, {
+      windowMs: 60 * 1000,
+      maxAttempts: 10,
+    });
+    if (!rateLimit.success) {
+      return rateLimitResponse(
+        rateLimit.retryAfterSeconds,
+        'Terlalu banyak pengiriman ulasan. Silakan coba lagi setelah 1 menit.'
+      );
+    }
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== 'object') {

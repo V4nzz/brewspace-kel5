@@ -50,7 +50,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   const selectQuery = `
     SELECT 
       s.id AS session_id,
-      s.expires_at,
+      (s.expires_at <= NOW()) AS is_expired,
       u.id AS user_id,
       u.username,
       u.name,
@@ -70,23 +70,25 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   }
 
   const row = result.rows[0];
-  const now = new Date();
-  const expiresAt = new Date(`${row.expires_at}Z`);
 
-  // Check if session has expired or user is deactivated
-  if (expiresAt <= now || !row.is_active) {
-    // Delete expired session from database
-    await query('DELETE FROM auth_app.sessions WHERE id = $1', [row.session_id]);
+  // Check database-evaluated expiry and account active status
+  if (row.is_expired || !row.is_active) {
+    await query('DELETE FROM auth_app.sessions WHERE id = $1;', [row.session_id]);
     return null;
   }
 
-  // Sliding session window: extend expires_at by 30 minutes of inactivity
-  await query(
+  // Sliding session window: extend expires_at only if still valid
+  const extended = await query(
     `UPDATE auth_app.sessions 
-     SET expires_at = NOW() + INTERVAL '30 minutes' 
-     WHERE id = $1`,
-    [row.session_id]
+     SET expires_at = NOW() + make_interval(mins => $2)
+     WHERE id = $1 AND expires_at > NOW()
+     RETURNING id;`,
+    [row.session_id, SESSION_INACTIVITY_LIMIT_MINUTES]
   );
+
+  if (extended.rowCount === 0) {
+    return null;
+  }
 
   return {
     id: String(row.user_id),
@@ -106,44 +108,58 @@ export function apiError(status: number, code: string, message: string) {
   return NextResponse.json({ error: { code, message } }, { status });
 }
 
+function isMatchingOriginUrl(rawUrl: string, expectedHost: string): boolean {
+  if (!rawUrl || rawUrl === 'null') {
+    return false;
+  }
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    return parsed.host.toLowerCase() === expectedHost;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Basic CSRF / Same-Origin check for state-changing requests.
- * Rejects cross-site browser requests whose Origin/Referer/Sec-Fetch-Site mismatch Host.
+ * Strict fail-closed CSRF / Same-Origin check for state-changing requests.
+ * Requires Origin/Referer matching the request Host (or Sec-Fetch-Site: same-origin).
  */
 export function verifySameOrigin(req: NextRequest): NextResponse | null {
-  const secFetchSite = req.headers.get('sec-fetch-site');
+  const secFetchSite = req.headers.get('sec-fetch-site')?.trim().toLowerCase() ?? null;
   if (secFetchSite === 'cross-site') {
     return apiError(403, 'CSRF_FORBIDDEN', 'Permintaan lintas situs ditolak');
   }
 
-  const host = req.headers.get('x-forwarded-host') || req.headers.get('host');
+  const rawHost = req.headers.get('x-forwarded-host') || req.headers.get('host');
+  const host = rawHost?.split(',')[0].trim().toLowerCase();
   if (!host) {
+    return apiError(403, 'CSRF_FORBIDDEN', 'Header Host tidak valid');
+  }
+
+  const origin = req.headers.get('origin')?.trim();
+  if (origin) {
+    if (!isMatchingOriginUrl(origin, host)) {
+      return apiError(403, 'CSRF_FORBIDDEN', 'Origin tidak valid');
+    }
     return null;
   }
 
-  const origin = req.headers.get('origin');
-  if (origin) {
-    try {
-      if (new URL(origin).host !== host) {
-        return apiError(403, 'CSRF_FORBIDDEN', 'Origin tidak valid');
-      }
-    } catch {
-      return apiError(403, 'CSRF_FORBIDDEN', 'Origin tidak valid');
+  const referer = req.headers.get('referer')?.trim();
+  if (referer) {
+    if (!isMatchingOriginUrl(referer, host)) {
+      return apiError(403, 'CSRF_FORBIDDEN', 'Referer tidak valid');
     }
-  } else {
-    const referer = req.headers.get('referer');
-    if (referer) {
-      try {
-        if (new URL(referer).host !== host) {
-          return apiError(403, 'CSRF_FORBIDDEN', 'Referer tidak valid');
-        }
-      } catch {
-        return apiError(403, 'CSRF_FORBIDDEN', 'Referer tidak valid');
-      }
-    }
+    return null;
   }
 
-  return null;
+  if (secFetchSite === 'same-origin') {
+    return null;
+  }
+
+  return apiError(403, 'CSRF_FORBIDDEN', 'Header Origin atau Referer wajib disertakan');
 }
 
 type AuthResult =

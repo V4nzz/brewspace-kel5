@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { hashSessionToken, SESSION_COOKIE_NAME } from '@/lib/auth';
+import { hashSessionToken, SESSION_COOKIE_NAME, verifySameOrigin } from '@/lib/auth';
 
 export async function POST(req: NextRequest) {
+  const csrfError = verifySameOrigin(req);
+  if (csrfError) return csrfError;
+
   const rawToken = req.cookies.get(SESSION_COOKIE_NAME)?.value;
 
   // 1. If no session cookie exists -> 401 Unauthorized
