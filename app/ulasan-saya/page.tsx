@@ -38,8 +38,6 @@ export default function UlasanSayaPage() {
   const [reviewsError, setReviewsError] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<"all" | ReviewStatus>("all");
   const [reloadKey, setReloadKey] = useState(0);
-
-  // State untuk Edit & Hapus ulasan
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editRating, setEditRating] = useState<number>(5);
   const [editText, setEditText] = useState<string>("");
@@ -165,7 +163,6 @@ export default function UlasanSayaPage() {
         credentials: "include",
       });
     } catch {
-      // Abaikan error jaringan saat logout
     } finally {
       if (typeof window !== "undefined") {
         localStorage.removeItem("brewspace_user");
@@ -177,6 +174,7 @@ export default function UlasanSayaPage() {
   };
 
   const startEdit = (item: MyReviewItem) => {
+    if (item.status === "published") return;
     setActionNotice(null);
     setEditError(null);
     setEditingId(item.id);
@@ -797,15 +795,20 @@ export default function UlasanSayaPage() {
                           flexWrap: "wrap",
                         }}
                       >
-                        <button
-                          type="button"
-                          onClick={() => startEdit(item)}
-                          disabled={isDeleting}
-                          className="zine-sticker"
-                          style={{ cursor: "pointer" }}
-                        >
-                          ✎ {item.status === "rejected" ? "Edit & Ajukan Ulang" : "Edit Ulasan"}
-                        </button>
+                        {item.status !== "published" && (
+                          <button
+                            type="button"
+                            onClick={() => startEdit(item)}
+                            disabled={isDeleting}
+                            className="zine-sticker"
+                            style={{ cursor: "pointer" }}
+                          >
+                            ✎{" "}
+                            {item.status === "rejected"
+                              ? "Edit & Ajukan Ulang"
+                              : "Edit Ulasan"}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() =>

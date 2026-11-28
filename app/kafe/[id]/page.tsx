@@ -35,11 +35,17 @@ interface CafeDetailApi {
   reviews: PublicReview[];
 }
 
+interface MyReviewSummary {
+  id: string;
+  cafeId: string;
+}
+
 function DetailKafeContent() {
   const params = useParams<{ id: string }>();
   const cafeId = typeof params?.id === "string" ? params.id.trim() : "";
 
   const [user, setUser] = useState<UserSession | null>(null);
+  const [hasReviewedCafe, setHasReviewedCafe] = useState<boolean>(false);
   const [cafe, setCafe] = useState<CafeDetailApi | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(Boolean(cafeId));
   const [errorMsg, setErrorMsg] = useState<string | null>(
@@ -51,23 +57,43 @@ function DetailKafeContent() {
   useEffect(() => {
     let cancelled = false;
 
-    const fetchSession = async () => {
+    const fetchSessionAndReviewStatus = async () => {
       try {
         const res = await fetch("/api/auth/me", { credentials: "include" });
-        if (res.ok && !cancelled) {
-          const data = await res.json();
-          if (data?.user) setUser(data.user);
+        if (!res.ok || cancelled) return;
+
+        const data = await res.json().catch(() => null);
+        if (!data?.user || cancelled) return;
+
+        setUser(data.user);
+
+        if (!cafeId) return;
+
+        const myRes = await fetch("/api/reviews/me", {
+          credentials: "include",
+        });
+        if (!myRes.ok || cancelled) return;
+
+        const myJson = await myRes.json().catch(() => ({}));
+        const list: MyReviewSummary[] = Array.isArray(myJson)
+          ? myJson
+          : Array.isArray(myJson?.data)
+            ? myJson.data
+            : [];
+
+        const alreadyReviewed = list.some((r) => r.cafeId === cafeId);
+        if (!cancelled) {
+          setHasReviewedCafe(alreadyReviewed);
         }
       } catch {
-        // Tetap tampil sebagai Guest
       }
     };
 
-    fetchSession();
+    fetchSessionAndReviewStatus();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [cafeId]);
 
   useEffect(() => {
     if (!cafeId) return;
@@ -357,9 +383,19 @@ function DetailKafeContent() {
               </div>
             </div>
 
-            <Link href={writeReviewHref} className={styles.ctaWriteBtn}>
-              ✎ Tulis Ulasan untuk Kafe Ini
-            </Link>
+            {hasReviewedCafe ? (
+              <Link
+                href="/ulasan-saya"
+                className={styles.ctaWriteBtn}
+                style={{ background: "#FFE34D", color: "#111" }}
+              >
+                ✓ Kamu Sudah Mengulas Kafe Ini (Lihat di Ulasan Saya)
+              </Link>
+            ) : (
+              <Link href={writeReviewHref} className={styles.ctaWriteBtn}>
+                ✎ Tulis Ulasan untuk Kafe Ini
+              </Link>
+            )}
 
             <article className={styles.editorialCard}>
               <span className={styles.editorialBadge}>
