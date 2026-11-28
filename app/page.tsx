@@ -1,15 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import styles from "./page.module.css";
 
 interface UserSession {
-  id: number;
+  id: number | string;
   name: string;
-  username: string;
+  username?: string;
   role: "user" | "admin";
 }
 
@@ -31,41 +31,6 @@ interface CafeItem {
   };
 }
 
-const SAMPLE_CAFES: CafeItem[] = [
-  {
-    id: "kedai-sela",
-    name: "Kedai Sela",
-    area: "Sukarame",
-    address: "Jl. Ryacudu No. 44, Sukarame, Bandar Lampung",
-    rating: 4.8,
-    reviewCount: 42,
-    openUntil: "22:00 WIB",
-    image: "/cafe.jpg",
-    facilities: ["Ada Wi-Fi", "Banyak stopkontak", "Area santai luas"],
-    featured: true,
-    quote: {
-      text: "Kalau mau nugas, pilih meja dekat jendela. Suasananya tenang, playlist-nya asik, dan kopinya nendang! Cocok buat deep work bareng laptop.",
-      author: "Dian Pratiwi (@dianprat)",
-      verified: true,
-    },
-  },
-  {
-    id: "ruang-seduh",
-    name: "Ruang Seduh",
-    area: "Way Halim",
-    address: "Jl. Kimeja No. 12, Way Halim, Bandar Lampung",
-    rating: 4.9,
-    reviewCount: 38,
-    openUntil: "23:00 WIB",
-    image: "/cafe.jpg",
-    facilities: ["Manual brew", "Area tenang", "Ada Wi-Fi"],
-    quote: {
-      text: "Cold brew dan pour over V60-nya salah satu yang terbaik di Lampung. Barista sangat ramah diajak ngobrol soal beans.",
-      author: "Rama S. (Penikmat Manual Brew)",
-    },
-  },
-];
-
 const FILTER_OPTIONS = ["Semua", "Ada Wi-Fi", "Banyak stopkontak", "Area tenang"];
 
 export default function JelajahiKafePage() {
@@ -74,77 +39,95 @@ export default function JelajahiKafePage() {
   const [cafes, setCafes] = useState<CafeItem[]>([]);
   const [isLoadingCafes, setIsLoadingCafes] = useState(true);
   const [cafesError, setCafesError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedFilter, setSelectedFilter] = useState("Semua");
   const [showFiltersMobile, setShowFiltersMobile] = useState(true);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const timer = setTimeout(() => {
+    let cancelled = false;
+
+    const verifySession = async () => {
       try {
-        const raw = localStorage.getItem("brewspace_user");
-        if (raw) {
-          setUser(JSON.parse(raw));
+        const res = await fetch("/api/auth/me", { credentials: "include" });
+        if (!res.ok) {
+          if (typeof window !== "undefined") {
+            localStorage.removeItem("brewspace_user");
+          }
+          if (!cancelled) setUser(null);
+          return;
+        }
+
+        const data = await res.json().catch(() => null);
+        if (!cancelled && data?.user) {
+          setUser(data.user);
+          if (typeof window !== "undefined") {
+            localStorage.setItem("brewspace_user", JSON.stringify(data.user));
+          }
         }
       } catch {
-        localStorage.removeItem("brewspace_user");
       }
-    }, 0);
+    };
 
-    return () => clearTimeout(timer);
-  }, []);
-
-  const loadCafes = useCallback(async (isRetry = false) => {
-    if (isRetry) {
-      setIsLoadingCafes(true);
-      setCafesError(null);
-    }
-
-    try {
-      const res = await fetch("/api/cafes", { credentials: "include" });
-
-      if (res.status === 404) {
-        setCafes(SAMPLE_CAFES);
-        setCafesError(null);
-        return;
-      }
-
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        const message =
-          errJson?.error?.message ||
-          errJson?.message ||
-          `Gagal memuat daftar kafe (Kode ${res.status}).`;
-        setCafesError(message);
-        setCafes([]);
-        return;
-      }
-
-      const json = await res.json().catch(() => ({}));
-      const list = Array.isArray(json)
-        ? json
-        : Array.isArray(json?.data)
-          ? json.data
-          : [];
-
-      setCafes(list);
-      setCafesError(null);
-    } catch {
-      setCafesError(
-        "Tidak dapat terhubung ke server. Periksa koneksi internetmu lalu coba lagi."
-      );
-      setCafes([]);
-    } finally {
-      setIsLoadingCafes(false);
-    }
+    verifySession();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      loadCafes(false);
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [loadCafes]);
+    let cancelled = false;
+
+    const loadCafes = async () => {
+      try {
+        const res = await fetch("/api/cafes", { credentials: "include" });
+        const json = await res.json().catch(() => ({}));
+        if (cancelled) return;
+
+        if (!res.ok) {
+          const message =
+            json?.error?.message ||
+            json?.message ||
+            `Gagal memuat daftar kafe (Kode ${res.status}).`;
+          setCafesError(message);
+          setCafes([]);
+          return;
+        }
+
+        const list: CafeItem[] = Array.isArray(json)
+          ? json
+          : Array.isArray(json?.data)
+            ? json.data
+            : [];
+
+        setCafes(list);
+        setCafesError(null);
+      } catch {
+        if (!cancelled) {
+          setCafesError(
+            "Tidak dapat terhubung ke server. Periksa koneksi internetmu lalu coba lagi."
+          );
+          setCafes([]);
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoadingCafes(false);
+        }
+      }
+    };
+
+    loadCafes();
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
+
+  const handleRetryCafes = () => {
+    setIsLoadingCafes(true);
+    setCafesError(null);
+    setReloadKey((prev) => prev + 1);
+  };
 
   const handleLogout = async () => {
     try {
@@ -164,6 +147,7 @@ export default function JelajahiKafePage() {
   };
 
   const featuredCafe = cafes.find((c) => c.featured) ?? cafes[0] ?? null;
+  const defaultReviewCafeId = featuredCafe?.id ?? "kedai-sela";
   const isSearchingOrFiltering =
     searchQuery.trim().length > 0 || selectedFilter !== "Semua";
 
@@ -331,7 +315,7 @@ export default function JelajahiKafePage() {
               </p>
               <button
                 type="button"
-                onClick={() => loadCafes(true)}
+                onClick={handleRetryCafes}
                 className={styles.btnPrimary}
               >
                 Coba Lagi
@@ -355,7 +339,7 @@ export default function JelajahiKafePage() {
                     className={styles.featuredImgWrap}
                   >
                     <Image
-                      src={featuredCafe.image}
+                      src={featuredCafe.image || "/cafe.jpg"}
                       alt={`Suasana interior ${featuredCafe.name}`}
                       fill
                       sizes="(max-width: 860px) 100vw, 520px"
@@ -453,7 +437,7 @@ export default function JelajahiKafePage() {
                   </p>
                   <button
                     type="button"
-                    onClick={() => loadCafes(true)}
+                    onClick={handleRetryCafes}
                     className={styles.btnPrimary}
                   >
                     Muat Ulang
@@ -486,7 +470,7 @@ export default function JelajahiKafePage() {
                           className={styles.thumbWrap}
                         >
                           <Image
-                            src={cafe.image}
+                            src={cafe.image || "/cafe.jpg"}
                             alt={`Foto ${cafe.name}`}
                             fill
                             sizes="96px"
@@ -558,8 +542,8 @@ export default function JelajahiKafePage() {
           <Link
             href={
               user
-                ? "/kafe/kedai-sela/ulas"
-                : "/login?next=/kafe/kedai-sela/ulas"
+                ? `/kafe/${defaultReviewCafeId}/ulas`
+                : `/login?next=${encodeURIComponent(`/kafe/${defaultReviewCafeId}/ulas`)}`
             }
             className={styles.ctaBtn}
           >
@@ -585,7 +569,9 @@ export default function JelajahiKafePage() {
         </Link>
         <Link
           href={
-            user ? "/kafe/kedai-sela/ulas" : "/login?next=/kafe/kedai-sela/ulas"
+            user
+              ? `/kafe/${defaultReviewCafeId}/ulas`
+              : `/login?next=${encodeURIComponent(`/kafe/${defaultReviewCafeId}/ulas`)}`
           }
           className={styles.bottomNavItem}
         >
