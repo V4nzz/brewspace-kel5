@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { apiError } from '@/lib/auth';
+import { RANKED_CAFES_CTE_SQL } from '@/lib/cafes';
 
 export async function GET(
   _req: NextRequest,
@@ -14,26 +15,27 @@ export async function GET(
     }
 
     const cafeResult = await query(
-      `SELECT
-         id,
-         name,
-         area,
-         address,
-         open_until,
-         image,
-         facilities,
-         featured,
-         area_badge,
-         subtitle,
-         hours,
-         price_range,
-         crowd_status,
-         editorial_quote_text,
-         editorial_quote_author,
-         highlight_facility,
-         maps_query
-       FROM public.cafes
-       WHERE id = $1
+      `${RANKED_CAFES_CTE_SQL}
+       SELECT
+         rc.id,
+         rc.name,
+         rc.area,
+         rc.address,
+         rc.open_until,
+         rc.image,
+         rc.facilities,
+         (rc.id = (SELECT id FROM top_cafe)) AS is_featured,
+         rc.area_badge,
+         rc.subtitle,
+         rc.hours,
+         rc.price_range,
+         rc.crowd_status,
+         rc.editorial_quote_text,
+         rc.editorial_quote_author,
+         rc.highlight_facility,
+         rc.maps_query
+       FROM ranked_cafes rc
+       WHERE rc.id = $1
        LIMIT 1;`,
       [cafeId]
     );
@@ -121,7 +123,7 @@ export async function GET(
           mapsQuery:
             cafe.maps_query ||
             encodeURIComponent(`${cafe.name} ${cafe.area} Bandar Lampung`),
-          featured: Boolean(cafe.featured),
+          featured: Boolean(cafe.is_featured),
           reviews,
         },
       },

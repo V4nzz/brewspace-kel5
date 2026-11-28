@@ -41,6 +41,7 @@ Aplikasi web portal ulasan kafe lokal yang dibangun menggunakan Next.js (App Rou
    - `migrations/005_create_cafes_and_reviews.sql` — Membuat tabel `public.cafes` & `public.reviews` beserta seed awal (`kedai-sela`, `ruang-seduh`).
    - `migrations/006_hardening_rls_audit_and_cafes.sql` — Mengaktifkan RLS & mencabut grant publik, memperluas `audit_logs`, melengkapi kolom detail kafe, dan menegakkan aturan 1 ulasan per user per kafe (`uq_reviews_cafe_user`).
    - `migrations/007_verify_hardening_schema.sql` — *(Opsional)* Verifikasi RLS, grant, dan constraint hasil migrasi `006`.
+   - `migrations/008_seed_real_bandar_lampung_cafes.sql` — Mengisi 12 kafe nyata di sekitar ITERA & Bandar Lampung (data Google Maps) menggantikan 2 kafe sampel awal.
 
 5. **Buat Akun Admin Demo (Opsional)**
    ```bash
@@ -64,7 +65,7 @@ Aplikasi web portal ulasan kafe lokal yang dibangun menggunakan Next.js (App Rou
   - `POST /api/auth/logout` — Hapus sesi di DB, clear cookie, dan catat audit log `LOGOUT`.
   - `GET /api/auth/me` — Ambil profil sesi pengguna aktif.
 - **Kafe & Ulasan Publik/Pengguna**:
-  - `GET /api/cafes` — Daftar kafe + agregasi rating ulasan `published` (mendukung filter `?q=` dan `?facility=`).
+  - `GET /api/cafes` — Daftar kafe + agregasi rating & pemeringkatan `featured` otomatis (Bayesian weighted rating) berdasarkan ulasan `published` (mendukung filter `?q=` dan `?facility=`).
   - `GET /api/cafes/[id]` — Detail lengkap kafe beserta ulasan `published`.
   - `POST /api/reviews` — Kirim ulasan baru (status `pending`, dibatasi 1 ulasan per user per kafe).
   - `GET /api/reviews/me` — Daftar ulasan milik pengguna yang sedang login.

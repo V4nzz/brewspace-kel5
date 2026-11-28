@@ -550,8 +550,8 @@ export default function JelajahiKafePage() {
           <Link
             href={
               user
-                ? `/kafe/${featuredCafe?.id ?? "kedai-sela"}/ulas`
-                : `/login?next=${encodeURIComponent(`/kafe/${featuredCafe?.id ?? "kedai-sela"}/ulas`)}`
+                ? `/kafe/${featuredCafe?.id ?? "qalu-coffee"}/ulas`
+                : `/login?next=${encodeURIComponent(`/kafe/${featuredCafe?.id ?? "qalu-coffee"}/ulas`)}`
             }
             className={styles.ctaBtn}
           >
@@ -578,8 +578,8 @@ export default function JelajahiKafePage() {
         <Link
           href={
             user
-              ? `/kafe/${featuredCafe?.id ?? "kedai-sela"}/ulas`
-              : `/login?next=${encodeURIComponent(`/kafe/${featuredCafe?.id ?? "kedai-sela"}/ulas`)}`
+              ? `/kafe/${featuredCafe?.id ?? "qalu-coffee"}/ulas`
+              : `/login?next=${encodeURIComponent(`/kafe/${featuredCafe?.id ?? "qalu-coffee"}/ulas`)}`
           }
           className={styles.bottomNavItem}
         >

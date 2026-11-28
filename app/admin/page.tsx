@@ -802,7 +802,7 @@ export default function ModerasiAdminPage() {
           <span>💬</span>
           <span>Ulasan</span>
         </Link>
-        <Link href="/kafe/kedai-sela/ulas" className={styles.bottomNavItem}>
+        <Link href="/kafe/qalu-coffee/ulas" className={styles.bottomNavItem}>
           <span>✎</span>
           <span>Tulis</span>
         </Link>

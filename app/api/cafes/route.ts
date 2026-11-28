@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { apiError } from '@/lib/auth';
+import { RANKED_CAFES_CTE_SQL } from '@/lib/cafes';
 
 export async function GET(req: NextRequest) {
   try {
@@ -15,7 +16,7 @@ export async function GET(req: NextRequest) {
       params.push(`%${qParam}%`);
       const idx = params.length;
       conditions.push(
-        `(c.name ILIKE $${idx} OR c.area ILIKE $${idx} OR c.address ILIKE $${idx})`
+        `(rc.name ILIKE $${idx} OR rc.area ILIKE $${idx} OR rc.address ILIKE $${idx})`
       );
     }
 
@@ -23,24 +24,25 @@ export async function GET(req: NextRequest) {
       params.push(facilityParam);
       const idx = params.length;
       conditions.push(
-        `EXISTS (SELECT 1 FROM unnest(c.facilities) AS f WHERE LOWER(f) = LOWER($${idx}))`
+        `EXISTS (SELECT 1 FROM unnest(rc.facilities) AS f WHERE LOWER(f) = LOWER($${idx}))`
       );
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
     const result = await query(
-      `SELECT
-        c.id,
-        c.name,
-        c.area,
-        c.address,
-        c.open_until,
-        c.image,
-        c.facilities,
-        c.featured,
-        COALESCE(ROUND(AVG(r.rating) FILTER (WHERE r.status = 'published'), 1), 0)::float AS rating,
-        COUNT(r.id) FILTER (WHERE r.status = 'published')::int AS review_count,
+      `${RANKED_CAFES_CTE_SQL}
+      SELECT
+        rc.id,
+        rc.name,
+        rc.area,
+        rc.address,
+        rc.open_until,
+        rc.image,
+        rc.facilities,
+        rc.rating,
+        rc.review_count,
+        (rc.id = (SELECT id FROM top_cafe)) AS is_featured,
         (
           SELECT json_build_object(
             'text', lr.text,
@@ -49,15 +51,19 @@ export async function GET(req: NextRequest) {
           )
           FROM public.reviews lr
           JOIN auth_app.users u ON u.id = lr.user_id
-          WHERE lr.cafe_id = c.id AND lr.status = 'published'
+          WHERE lr.cafe_id = rc.id AND lr.status = 'published'
           ORDER BY lr.created_at DESC
           LIMIT 1
         ) AS quote
-      FROM public.cafes c
-      LEFT JOIN public.reviews r ON r.cafe_id = c.id
+      FROM ranked_cafes rc
       ${whereClause}
-      GROUP BY c.id
-      ORDER BY c.featured DESC, c.created_at ASC;`,
+      ORDER BY
+        is_featured DESC,
+        (rc.review_count > 0) DESC,
+        rc.bayesian_score DESC,
+        rc.review_count DESC,
+        rc.manual_featured DESC,
+        rc.created_at ASC;`,
       params
     );
 
@@ -71,7 +77,7 @@ export async function GET(req: NextRequest) {
       openUntil: row.open_until,
       image: row.image,
       facilities: Array.isArray(row.facilities) ? row.facilities : [],
-      featured: Boolean(row.featured),
+      featured: Boolean(row.is_featured),
       ...(row.quote ? { quote: row.quote } : {}),
     }));
 
