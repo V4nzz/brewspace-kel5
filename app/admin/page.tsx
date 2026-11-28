@@ -77,7 +77,6 @@ export default function ModerasiAdminPage() {
               const raw = localStorage.getItem("brewspace_user");
               if (raw) setUser(JSON.parse(raw));
             } catch {
-              // Abaikan jika gagal parse localStorage
             }
           }
           setAuthStatus("forbidden");
@@ -192,7 +191,6 @@ export default function ModerasiAdminPage() {
         credentials: "include",
       });
     } catch {
-      // Abaikan error jaringan saat logout
     } finally {
       if (typeof window !== "undefined") {
         localStorage.removeItem("brewspace_user");

@@ -83,7 +83,6 @@ export default function JelajahiKafePage() {
           setUser(null);
         }
       } catch {
-        // Tetap tampil sebagai Guest jika gagal cek sesi
       }
     };
 
@@ -153,7 +152,6 @@ export default function JelajahiKafePage() {
         credentials: "include",
       });
     } catch {
-      // Abaikan error jaringan saat logout
     } finally {
       if (typeof window !== "undefined") {
         localStorage.removeItem("brewspace_user");

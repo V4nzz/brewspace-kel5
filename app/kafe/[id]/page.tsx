@@ -110,7 +110,6 @@ function DetailKafeContent() {
           }
         }
       } catch {
-        // Tetap tampil sebagai Guest
       }
     };
 
