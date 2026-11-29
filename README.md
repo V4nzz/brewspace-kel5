@@ -91,5 +91,3 @@ Aplikasi web portal ulasan kafe lokal yang dibangun menggunakan Next.js (App Rou
 - `docs/` — Dokumentasi pengujian, bukti SAST/SCA, dan keamanan
 
 ---
-
-*Last updated for BrewSpace Backend & Integration Hardening by Ivan Nandira.*
