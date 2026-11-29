@@ -90,7 +90,9 @@ function TulisUlasanContent() {
 
         const meJson = await meRes.json().catch(() => ({}));
         if (!meJson?.user) {
-          router.replace(`/login?next=${encodeURIComponent(`/kafe/${cafeId}/ulas`)}`);
+          router.replace(
+            `/login?next=${encodeURIComponent(`/kafe/${cafeId}/ulas`)}`
+          );
           return;
         }
 
@@ -139,9 +141,12 @@ function TulisUlasanContent() {
         });
 
         if (editReviewId) {
-          const revRes = await fetch(`/api/reviews/${encodeURIComponent(editReviewId)}`, {
-            credentials: "include",
-          });
+          const revRes = await fetch(
+            `/api/reviews/${encodeURIComponent(editReviewId)}`,
+            {
+              credentials: "include",
+            }
+          );
           if (!active) return;
 
           if (revRes.status === 401) {
@@ -171,6 +176,14 @@ function TulisUlasanContent() {
             return;
           }
 
+          if (revData.status === "published") {
+            setPageError(
+              "Ulasan yang sudah dipublikasikan tidak dapat diubah lagi."
+            );
+            setCheckingAuth(false);
+            return;
+          }
+
           setRating(Number(revData.rating) || 0);
           setReviewText(typeof revData.text === "string" ? revData.text : "");
           setSelectedFacilities(
@@ -181,7 +194,9 @@ function TulisUlasanContent() {
         setCheckingAuth(false);
       } catch {
         if (active) {
-          setPageError("Tidak dapat terhubung ke server. Periksa koneksi internetmu.");
+          setPageError(
+            "Tidak dapat terhubung ke server. Periksa koneksi internetmu."
+          );
           setCheckingAuth(false);
         }
       }
@@ -312,7 +327,7 @@ function TulisUlasanContent() {
           className="zine-card"
           style={{ padding: "24px 32px", textAlign: "center" }}
         >
-          <p style={{ fontWeight: 800 }}>Memeriksa sesi & memuat formulir...</p>
+          <p style={{ fontWeight: 800 }}>Memeriksa sesi &amp; memuat formulir...</p>
         </div>
       </div>
     );
@@ -338,12 +353,17 @@ function TulisUlasanContent() {
           }}
         >
           <span className={styles.cafeTag}>Tidak Dapat Memuat</span>
-          <h1 style={{ fontSize: "1.8rem", lineHeight: 1.05 }}>Formulir Tidak Tersedia</h1>
+          <h1 style={{ fontSize: "1.8rem", lineHeight: 1.05 }}>
+            Formulir Tidak Tersedia
+          </h1>
           <p style={{ fontSize: "0.9rem", color: "#4B5563" }}>
             {pageError || "Kafe tidak ditemukan."}
           </p>
-          <Link href="/" className={styles.viewReviewsBtn}>
-            ← Kembali ke Katalog
+          <Link
+            href={isEditMode ? "/ulasan-saya" : "/"}
+            className={styles.viewReviewsBtn}
+          >
+            ← Kembali ke {isEditMode ? "Ulasan Saya" : "Katalog"}
           </Link>
         </div>
       </div>
@@ -416,7 +436,9 @@ function TulisUlasanContent() {
           <div className={styles.kicker}>
             <span className={styles.redDot} aria-hidden="true" />
             <span>
-              {isEditMode ? "Pembaruan Ulasan Anggota" : "Formulir Redaksi Indie"}
+              {isEditMode
+                ? "Pembaruan Ulasan Anggota"
+                : "Formulir Redaksi Indie"}
             </span>
           </div>
           <h1 className={styles.pageTitle}>
@@ -432,12 +454,12 @@ function TulisUlasanContent() {
         <section className={`zine-card ${styles.cafeCard}`}>
           <div className={styles.cafeThumb}>
             <Image
-              src={cafe.image}
+              src={cafe.image || "/cafe.jpg"}
               alt={cafe.name}
               fill
               sizes="72px"
               className={styles.cafeImg}
-              unoptimized={cafe.image.startsWith("https://")}
+              unoptimized={Boolean(cafe.image?.startsWith("https://"))}
             />
           </div>
           <div className={styles.cafeMeta}>
@@ -537,7 +559,7 @@ function TulisUlasanContent() {
 
               {rating > 0 && (
                 <div className={styles.ratingFeedback}>
-                  <span>✓</span>
+                  <span>★</span>
                   <span>{RATING_LABELS[rating]}</span>
                 </div>
               )}
@@ -578,7 +600,7 @@ function TulisUlasanContent() {
                 </div>
               ) : (
                 <div className={styles.helperBox}>
-                  ⓘ Isi ulasan 20–1000 karakter untuk membantu kurasi pembaca
+                  ℹ Isi ulasan 20–1000 karakter untuk membantu kurasi pembaca
                   lain.
                 </div>
               )}
