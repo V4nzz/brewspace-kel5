@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -37,6 +37,8 @@ export default function UlasanSayaPage() {
   const [reviews, setReviews] = useState<MyReviewItem[]>([]);
   const [isLoadingReviews, setIsLoadingReviews] = useState(true);
   const [reviewsError, setReviewsError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
   const [activeFilter, setActiveFilter] = useState<"all" | ReviewStatus>("all");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -91,13 +93,12 @@ export default function UlasanSayaPage() {
     };
   }, [router]);
 
-  const loadMyReviews = useCallback(
-    async (isRetry = false) => {
-      if (isRetry) {
-        setIsLoadingReviews(true);
-        setReviewsError(null);
-      }
+  useEffect(() => {
+    if (checkingAuth || !user) return;
 
+    let cancelled = false;
+
+    const loadMyReviews = async () => {
       try {
         const res = await fetch("/api/reviews/me", { credentials: "include" });
 
@@ -105,23 +106,26 @@ export default function UlasanSayaPage() {
           if (typeof window !== "undefined") {
             localStorage.removeItem("brewspace_user");
           }
-          router.replace("/login?next=/ulasan-saya");
+          if (!cancelled) {
+            router.replace("/login?next=/ulasan-saya");
+          }
           return;
         }
 
+        const json = await res.json().catch(() => ({}));
+        if (cancelled) return;
+
         if (!res.ok) {
-          const errJson = await res.json().catch(() => ({}));
           const message =
-            errJson?.error?.message ||
-            errJson?.message ||
+            json?.error?.message ||
+            json?.message ||
             `Gagal memuat ulasan saya (Kode ${res.status}).`;
           setReviewsError(message);
           setReviews([]);
           return;
         }
 
-        const json = await res.json().catch(() => ({}));
-        const list = Array.isArray(json)
+        const list: MyReviewItem[] = Array.isArray(json)
           ? json
           : Array.isArray(json?.data)
             ? json.data
@@ -130,24 +134,30 @@ export default function UlasanSayaPage() {
         setReviews(list);
         setReviewsError(null);
       } catch {
-        setReviewsError(
-          "Tidak dapat terhubung ke server. Periksa koneksi internetmu lalu coba lagi."
-        );
-        setReviews([]);
+        if (!cancelled) {
+          setReviewsError(
+            "Tidak dapat terhubung ke server. Periksa koneksi internetmu lalu coba lagi."
+          );
+          setReviews([]);
+        }
       } finally {
-        setIsLoadingReviews(false);
+        if (!cancelled) {
+          setIsLoadingReviews(false);
+        }
       }
-    },
-    [router]
-  );
+    };
 
-  useEffect(() => {
-    if (checkingAuth) return;
-    const timer = setTimeout(() => {
-      loadMyReviews(false);
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [checkingAuth, loadMyReviews]);
+    loadMyReviews();
+    return () => {
+      cancelled = true;
+    };
+  }, [checkingAuth, user, reloadKey, router]);
+
+  const handleRetryLoad = () => {
+    setIsLoadingReviews(true);
+    setReviewsError(null);
+    setReloadKey((prev) => prev + 1);
+  };
 
   const handleLogout = async () => {
     try {
@@ -389,7 +399,7 @@ export default function UlasanSayaPage() {
 
         {isLoadingReviews ? (
           <section className={styles.ctaCard} aria-label="Memuat ulasan">
-            <div className={styles.ctaIcon}>⏳</div>
+            <div className={styles.ctaIcon}>☕</div>
             <h2 className={styles.ctaTitle}>Memuat Ulasan Kamu...</h2>
             <p className={styles.ctaDesc}>
               Sedang mengambil arsip ulasan terbaru dari server BrewSpace.
@@ -402,7 +412,7 @@ export default function UlasanSayaPage() {
             <p className={styles.ctaDesc}>{reviewsError}</p>
             <button
               type="button"
-              onClick={() => loadMyReviews(true)}
+              onClick={handleRetryLoad}
               className={styles.ctaBtn}
               style={{ cursor: "pointer" }}
             >
@@ -497,7 +507,7 @@ export default function UlasanSayaPage() {
                       fill
                       sizes="(max-width: 820px) 100vw, 760px"
                       className={styles.photoImg}
-                      unoptimized={item.image.startsWith("https://")}
+                      unoptimized={Boolean(item.image?.startsWith("https://"))}
                     />
                     {item.imageCaption && (
                       <span
@@ -543,7 +553,7 @@ export default function UlasanSayaPage() {
                     <p className={styles.reviewText}>“{item.text}”</p>
                     <div className={styles.editorialNote}>
                       <div className={styles.editorialNoteTitle}>
-                        ⏳ Catatan Meja Redaksi
+                        ℹ Catatan Meja Redaksi
                       </div>
                       <p>
                         Sedang dalam antrian kurator redaksi. Estimasi
@@ -557,7 +567,7 @@ export default function UlasanSayaPage() {
                     {item.rejectionReason && (
                       <div className={styles.rejectBox}>
                         <div className={styles.rejectTitle}>
-                          ⚠ Stempel Kurator: Alasan Penolakan
+                          ⊗ Stempel Kurator: Alasan Penolakan
                         </div>
                         <p>{item.rejectionReason}</p>
                       </div>
@@ -566,14 +576,16 @@ export default function UlasanSayaPage() {
                 )}
 
                 <div className={styles.cardActions}>
-                  <Link
-                    href={`/kafe/${item.cafeId}/ulas?edit=${encodeURIComponent(item.id)}`}
-                    className={styles.reapplyBtn}
-                  >
-                    {item.status === "rejected"
-                      ? "✎ Edit & Ajukan Ulang"
-                      : "✎ Edit Ulasan"}
-                  </Link>
+                  {item.status !== "published" && (
+                    <Link
+                      href={`/kafe/${item.cafeId}/ulas?edit=${encodeURIComponent(item.id)}`}
+                      className={styles.reapplyBtn}
+                    >
+                      {item.status === "rejected"
+                        ? "✎ Edit & Ajukan Ulang"
+                        : "✎ Edit Ulasan"}
+                    </Link>
+                  )}
 
                   {confirmDeleteId === item.id ? (
                     <>

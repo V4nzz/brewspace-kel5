@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -9,7 +9,7 @@ import styles from "./page.module.css";
 interface UserSession {
   id: string;
   name: string;
-  username: string;
+  username?: string;
   role: "user" | "admin";
 }
 
@@ -45,16 +45,19 @@ export default function JelajahiKafePage() {
   const [cafes, setCafes] = useState<CafeItem[]>([]);
   const [isLoadingCafes, setIsLoadingCafes] = useState(true);
   const [cafesError, setCafesError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedFilter, setSelectedFilter] = useState("Semua");
   const [showFiltersMobile, setShowFiltersMobile] = useState(true);
 
   useEffect(() => {
-    let active = true;
-    const syncSession = async () => {
+    let cancelled = false;
+
+    const verifySession = async () => {
       try {
         const res = await fetch("/api/auth/me", { credentials: "include" });
-        if (!active) return;
+        if (cancelled) return;
 
         if (!res.ok) {
           if (typeof window !== "undefined") {
@@ -64,77 +67,83 @@ export default function JelajahiKafePage() {
           return;
         }
 
-        const json = await res.json().catch(() => ({}));
-        if (json?.user) {
+        const data = await res.json().catch(() => null);
+        if (!cancelled && data?.user) {
           const normalized: UserSession = {
-            id: String(json.user.id),
-            name: json.user.name,
-            username: json.user.username,
-            role: json.user.role,
+            id: String(data.user.id),
+            name: data.user.name,
+            username: data.user.username,
+            role: data.user.role,
           };
           setUser(normalized);
           if (typeof window !== "undefined") {
             localStorage.setItem("brewspace_user", JSON.stringify(normalized));
           }
-        } else {
+        } else if (!cancelled) {
           setUser(null);
         }
       } catch {
-        // Biarkan state user fallback ke null bila gagal terhubung
       }
     };
 
-    syncSession();
+    verifySession();
     return () => {
-      active = false;
+      cancelled = true;
     };
-  }, []);
-
-  const loadCafes = useCallback(async (isRetry = false) => {
-    if (isRetry) {
-      setIsLoadingCafes(true);
-      setCafesError(null);
-    }
-
-    try {
-      const res = await fetch("/api/cafes", { credentials: "include" });
-
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        const message =
-          errJson?.error?.message ||
-          errJson?.message ||
-          `Gagal memuat daftar kafe (Kode ${res.status}).`;
-        setCafesError(message);
-        setCafes([]);
-        return;
-      }
-
-      const json = await res.json().catch(() => ({}));
-      const list = Array.isArray(json)
-        ? json
-        : Array.isArray(json?.data)
-          ? json.data
-          : [];
-
-      setCafes(list);
-      setCafesError(null);
-    } catch {
-      setCafesError(
-        "Tidak dapat terhubung ke server. Periksa koneksi internetmu lalu coba lagi."
-      );
-      setCafes([]);
-    } finally {
-      setIsLoadingCafes(false);
-    }
   }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      loadCafes(false);
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [loadCafes]);
+    let cancelled = false;
+
+    const loadCafes = async () => {
+      try {
+        const res = await fetch("/api/cafes", { credentials: "include" });
+        const json = await res.json().catch(() => ({}));
+        if (cancelled) return;
+
+        if (!res.ok) {
+          const message =
+            json?.error?.message ||
+            json?.message ||
+            `Gagal memuat daftar kafe (Kode ${res.status}).`;
+          setCafesError(message);
+          setCafes([]);
+          return;
+        }
+
+        const list: CafeItem[] = Array.isArray(json)
+          ? json
+          : Array.isArray(json?.data)
+            ? json.data
+            : [];
+
+        setCafes(list);
+        setCafesError(null);
+      } catch {
+        if (!cancelled) {
+          setCafesError(
+            "Tidak dapat terhubung ke server. Periksa koneksi internetmu lalu coba lagi."
+          );
+          setCafes([]);
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoadingCafes(false);
+        }
+      }
+    };
+
+    loadCafes();
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
+
+  const handleRetryCafes = () => {
+    setIsLoadingCafes(true);
+    setCafesError(null);
+    setReloadKey((prev) => prev + 1);
+  };
 
   const handleLogout = async () => {
     try {
@@ -154,6 +163,7 @@ export default function JelajahiKafePage() {
   };
 
   const featuredCafe = cafes.find((c) => c.featured) ?? cafes[0] ?? null;
+  const defaultReviewCafeId = featuredCafe?.id ?? "qalu-coffee";
   const isSearchingOrFiltering =
     searchQuery.trim().length > 0 || selectedFilter !== "Semua";
 
@@ -321,7 +331,7 @@ export default function JelajahiKafePage() {
               </p>
               <button
                 type="button"
-                onClick={() => loadCafes(true)}
+                onClick={handleRetryCafes}
                 className={styles.btnPrimary}
               >
                 Coba Lagi
@@ -345,12 +355,14 @@ export default function JelajahiKafePage() {
                     className={styles.featuredImgWrap}
                   >
                     <Image
-                      src={featuredCafe.image}
+                      src={featuredCafe.image || "/cafe.jpg"}
                       alt={`Suasana interior ${featuredCafe.name}`}
                       fill
                       sizes="(max-width: 860px) 100vw, 520px"
                       className={styles.featuredImg}
-                      unoptimized={featuredCafe.image.startsWith("https://")}
+                      unoptimized={Boolean(
+                        featuredCafe.image?.startsWith("https://")
+                      )}
                       priority
                     />
                     <span className={styles.stickerTopLeft}>
@@ -444,7 +456,7 @@ export default function JelajahiKafePage() {
                   </p>
                   <button
                     type="button"
-                    onClick={() => loadCafes(true)}
+                    onClick={handleRetryCafes}
                     className={styles.btnPrimary}
                   >
                     Muat Ulang
@@ -477,12 +489,14 @@ export default function JelajahiKafePage() {
                           className={styles.thumbWrap}
                         >
                           <Image
-                            src={cafe.image}
+                            src={cafe.image || "/cafe.jpg"}
                             alt={`Foto ${cafe.name}`}
                             fill
                             sizes="96px"
                             className={styles.thumbImg}
-                            unoptimized={cafe.image.startsWith("https://")}
+                            unoptimized={Boolean(
+                              cafe.image?.startsWith("https://")
+                            )}
                           />
                           <span className={styles.thumbAreaTag}>
                             {cafe.area}
@@ -550,8 +564,8 @@ export default function JelajahiKafePage() {
           <Link
             href={
               user
-                ? `/kafe/${featuredCafe?.id ?? "qalu-coffee"}/ulas`
-                : `/login?next=${encodeURIComponent(`/kafe/${featuredCafe?.id ?? "qalu-coffee"}/ulas`)}`
+                ? `/kafe/${defaultReviewCafeId}/ulas`
+                : `/login?next=${encodeURIComponent(`/kafe/${defaultReviewCafeId}/ulas`)}`
             }
             className={styles.ctaBtn}
           >
@@ -578,8 +592,8 @@ export default function JelajahiKafePage() {
         <Link
           href={
             user
-              ? `/kafe/${featuredCafe?.id ?? "qalu-coffee"}/ulas`
-              : `/login?next=${encodeURIComponent(`/kafe/${featuredCafe?.id ?? "qalu-coffee"}/ulas`)}`
+              ? `/kafe/${defaultReviewCafeId}/ulas`
+              : `/login?next=${encodeURIComponent(`/kafe/${defaultReviewCafeId}/ulas`)}`
           }
           className={styles.bottomNavItem}
         >

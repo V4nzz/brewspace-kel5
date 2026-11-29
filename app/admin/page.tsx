@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -42,6 +42,8 @@ export default function ModerasiAdminPage() {
   const [reviews, setReviews] = useState<ModerationReview[]>([]);
   const [isLoadingReviews, setIsLoadingReviews] = useState(true);
   const [reviewsError, setReviewsError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
   const [activeTab, setActiveTab] = useState<ModerationStatus>("pending");
   const [selectedId, setSelectedId] = useState<string>("");
   const [rejectingId, setRejectingId] = useState<string | null>(null);
@@ -51,6 +53,8 @@ export default function ModerasiAdminPage() {
   const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
+
     const checkAdminAccess = async () => {
       try {
         const res = await fetch("/api/admin", { credentials: "include" });
@@ -58,11 +62,14 @@ export default function ModerasiAdminPage() {
           if (typeof window !== "undefined") {
             localStorage.removeItem("brewspace_user");
           }
-          router.replace("/login?next=/admin");
+          if (!cancelled) {
+            router.replace("/login?next=/admin");
+          }
           return;
         }
 
         const json = await res.json().catch(() => ({}));
+        if (cancelled) return;
 
         if (res.status === 403 || !res.ok) {
           if (typeof window !== "undefined") {
@@ -77,27 +84,36 @@ export default function ModerasiAdminPage() {
         }
 
         if (json?.data) {
-          setUser(json.data);
+          const normalized: UserSession = {
+            id: String(json.data.id),
+            name: json.data.name,
+            role: json.data.role,
+          };
+          setUser(normalized);
           if (typeof window !== "undefined") {
-            localStorage.setItem("brewspace_user", JSON.stringify(json.data));
+            localStorage.setItem("brewspace_user", JSON.stringify(normalized));
           }
         }
         setAuthStatus("authorized");
       } catch {
-        router.replace("/login?next=/admin");
+        if (!cancelled) {
+          router.replace("/login?next=/admin");
+        }
       }
     };
 
     checkAdminAccess();
+    return () => {
+      cancelled = true;
+    };
   }, [router]);
 
-  const loadAdminReviews = useCallback(
-    async (isRetry = false) => {
-      if (isRetry) {
-        setIsLoadingReviews(true);
-        setReviewsError(null);
-      }
+  useEffect(() => {
+    if (authStatus !== "authorized") return;
 
+    let cancelled = false;
+
+    const loadAdminReviews = async () => {
       try {
         const res = await fetch("/api/admin/reviews", {
           credentials: "include",
@@ -107,27 +123,32 @@ export default function ModerasiAdminPage() {
           if (typeof window !== "undefined") {
             localStorage.removeItem("brewspace_user");
           }
-          router.replace("/login?next=/admin");
+          if (!cancelled) {
+            router.replace("/login?next=/admin");
+          }
           return;
         }
 
         if (res.status === 403) {
-          setAuthStatus("forbidden");
+          if (!cancelled) {
+            setAuthStatus("forbidden");
+          }
           return;
         }
 
+        const json = await res.json().catch(() => ({}));
+        if (cancelled) return;
+
         if (!res.ok) {
-          const errJson = await res.json().catch(() => ({}));
           const message =
-            errJson?.error?.message ||
-            errJson?.message ||
+            json?.error?.message ||
+            json?.message ||
             `Gagal memuat antrean moderasi (Kode ${res.status}).`;
           setReviewsError(message);
           setReviews([]);
           return;
         }
 
-        const json = await res.json().catch(() => ({}));
         const list: ModerationReview[] = Array.isArray(json)
           ? json
           : Array.isArray(json?.data)
@@ -138,24 +159,30 @@ export default function ModerasiAdminPage() {
         setSelectedId(list[0]?.id ?? "");
         setReviewsError(null);
       } catch {
-        setReviewsError(
-          "Tidak dapat terhubung ke server. Periksa koneksi internetmu lalu coba lagi."
-        );
-        setReviews([]);
+        if (!cancelled) {
+          setReviewsError(
+            "Tidak dapat terhubung ke server. Periksa koneksi internetmu lalu coba lagi."
+          );
+          setReviews([]);
+        }
       } finally {
-        setIsLoadingReviews(false);
+        if (!cancelled) {
+          setIsLoadingReviews(false);
+        }
       }
-    },
-    [router]
-  );
+    };
 
-  useEffect(() => {
-    if (authStatus !== "authorized") return;
-    const timer = setTimeout(() => {
-      loadAdminReviews(false);
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [authStatus, loadAdminReviews]);
+    loadAdminReviews();
+    return () => {
+      cancelled = true;
+    };
+  }, [authStatus, reloadKey, router]);
+
+  const handleRetryLoad = () => {
+    setIsLoadingReviews(true);
+    setReviewsError(null);
+    setReloadKey((prev) => prev + 1);
+  };
 
   const handleLogout = async () => {
     try {
@@ -234,12 +261,15 @@ export default function ModerasiAdminPage() {
     setActionError(null);
 
     try {
-      const res = await fetch(`/api/admin/reviews/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ status: "published" }),
-      });
+      const res = await fetch(
+        `/api/admin/reviews/${encodeURIComponent(id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ status: "published" }),
+        }
+      );
 
       if (res.status === 401) {
         router.replace("/login?next=/admin");
@@ -284,15 +314,18 @@ export default function ModerasiAdminPage() {
     setActionError(null);
 
     try {
-      const res = await fetch(`/api/admin/reviews/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          status: "rejected",
-          rejectionReason: trimmedReason,
-        }),
-      });
+      const res = await fetch(
+        `/api/admin/reviews/${encodeURIComponent(id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            status: "rejected",
+            rejectionReason: trimmedReason,
+          }),
+        }
+      );
 
       if (res.status === 401) {
         router.replace("/login?next=/admin");
@@ -445,7 +478,11 @@ export default function ModerasiAdminPage() {
           </p>
         </section>
 
-        <div className={styles.tabRow} role="tablist" aria-label="Status moderasi">
+        <div
+          className={styles.tabRow}
+          role="tablist"
+          aria-label="Status moderasi"
+        >
           <button
             type="button"
             role="tab"
@@ -507,7 +544,7 @@ export default function ModerasiAdminPage() {
             </p>
             <button
               type="button"
-              onClick={() => loadAdminReviews(true)}
+              onClick={handleRetryLoad}
               className={styles.btnPublish}
               style={{ width: "auto", padding: "10px 18px" }}
             >
@@ -525,17 +562,20 @@ export default function ModerasiAdminPage() {
                 <article className={`zine-card ${styles.detailCard}`}>
                   <div className={styles.heroImgWrap}>
                     <Image
-                      src={selectedReview.image}
+                      src={selectedReview.image || "/cafe.jpg"}
                       alt={`Foto ${selectedReview.areaLabel}`}
                       fill
                       sizes="(max-width: 860px) 100vw, 600px"
                       className={styles.heroImg}
-                      unoptimized={selectedReview.image.startsWith("https://")}
+                      unoptimized={Boolean(
+                        selectedReview.image?.startsWith("https://")
+                      )}
                       priority
                     />
                     {selectedReview.status === "pending" && (
                       <span className={styles.queueSticker}>
-                        Antrean #{String(currentPendingIndex).padStart(2, "0")} dari{" "}
+                        Antrean #{String(currentPendingIndex).padStart(2, "0")}{" "}
+                        dari{" "}
                         {String(Math.max(counts.pending, 1)).padStart(2, "0")}
                       </span>
                     )}
@@ -742,12 +782,14 @@ export default function ModerasiAdminPage() {
                       <div className={styles.queueItemLeft}>
                         <div className={styles.queueThumbWrap}>
                           <Image
-                            src={item.image}
+                            src={item.image || "/cafe.jpg"}
                             alt={item.cafeName}
                             fill
                             sizes="46px"
                             className={styles.queueThumb}
-                            unoptimized={item.image.startsWith("https://")}
+                            unoptimized={Boolean(
+                              item.image?.startsWith("https://")
+                            )}
                           />
                         </div>
                         <div>
