@@ -319,6 +319,8 @@
 .reviewText {
   font-size: 0.9rem;
   line-height: 1.5;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .reviewTextRejected {
@@ -326,6 +328,8 @@
   line-height: 1.5;
   color: #6B7280;
   text-decoration: line-through;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .editorialNote {
