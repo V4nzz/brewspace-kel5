@@ -328,6 +328,8 @@
   font-size: 0.9rem;
   line-height: 1.5;
   font-style: italic;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .rejectFormBox {
