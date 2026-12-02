@@ -1,13 +1,4 @@
 # Laporan Verifikasi Manual DAST, Analisis Fuzzing, & Evaluasi Keamanan — BrewSpace
-
-**Proyek:** BrewSpace: Portal Ulasan dan Diskusi Cafe Lokal  
-**Repositori:** https://github.com/V4nzz/brewspace-kel5  
-**Disusun oleh:** Aditya Ronal Maruli (123140093) — Security Lead  
-**Tanggal Verifikasi:** 2 Desember 2026  
-**Baseline Commit:** `78780fe` (`main`)
-
----
-
 ## 1. Review Pemetaan Test Case terhadap Seluruh Security Requirement (SR)
 
 Review dilakukan terhadap dokumen `docs/testing/test-cases-and-log.md` (22 Test Case) dan dibandingkan langsung dengan implementasi kode pada `app/api/`, `lib/`, dan `.gitignore`.
