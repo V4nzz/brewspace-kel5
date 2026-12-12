@@ -15,12 +15,30 @@ export async function POST(req: NextRequest) {
 
     const rateLimit = checkRateLimit(`review:${auth.user.id}`, {
       windowMs: 60 * 1000,
-      maxAttempts: 10,
+      maxAttempts: 3,
     });
     if (!rateLimit.success) {
       return rateLimitResponse(
         rateLimit.retryAfterSeconds,
-        'Terlalu banyak pengiriman ulasan. Silakan coba lagi setelah 1 menit.'
+        'Terlalu banyak pengiriman ulasan. Maksimal 3 ulasan per menit. Silakan coba lagi setelah 1 menit.'
+      );
+    }
+
+    const recentReviews = await query(
+      `SELECT COUNT(*)::int AS count,
+              EXTRACT(EPOCH FROM (MIN(created_at) + INTERVAL '60 seconds' - NOW()))::int AS retry_after
+       FROM public.reviews
+       WHERE user_id = $1
+         AND created_at >= NOW() - INTERVAL '60 seconds';`,
+      [auth.user.id]
+    );
+
+    const recentCount = Number(recentReviews.rows[0]?.count ?? 0);
+    if (recentCount >= 3) {
+      const retryAfter = Math.max(1, Number(recentReviews.rows[0]?.retry_after ?? 60));
+      return rateLimitResponse(
+        retryAfter,
+        'Terlalu banyak pengiriman ulasan. Maksimal 3 ulasan per menit. Silakan coba lagi setelah 1 menit.'
       );
     }
 
